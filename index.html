@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="theme-color" content="#0b1120" />
-  <title>Data Engineering Practice Gym — 300 Problems</title>
+  <title>Data Engineering Hub — Practice Gym &amp; Reading Guides</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     :root {
@@ -36,13 +36,60 @@
     }
     html, body {
       max-width: 100%;
-      overflow-x: hidden;
+      overflow-x: clip;
       -webkit-tap-highlight-color: transparent;
+    }
+    .reading-frame-wrap {
+      height: calc(100vh - 142px);
+      height: calc(100dvh - 142px);
+      min-height: 70vh;
+    }
+    @media (min-width: 640px) {
+      .reading-frame-wrap {
+        height: calc(100vh - 108px);
+        height: calc(100dvh - 108px);
+      }
     }
   </style>
 </head>
-<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-3 sm:p-4 md:p-6 overflow-x-hidden">
-  <div class="max-w-5xl mx-auto space-y-4 sm:space-y-5 min-w-0">
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased">
+
+  <!-- Sticky Top App Navigation Bar -->
+  <nav id="appTopNav" class="sticky top-0 z-40 bg-[var(--card)]/95 backdrop-blur border-b border-[var(--border)] shadow-sm">
+    <div class="max-w-6xl mx-auto px-3 sm:px-4 md:px-6 py-2 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="font-bold text-sm sm:text-base text-[var(--foreground)] truncate">🧭 Data Engineering Hub</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          id="navPracticeBtn"
+          type="button"
+          class="min-h-[36px] text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer"
+        >
+          🏋️ Practice
+        </button>
+        <div id="readingMenuWrapper" class="relative">
+          <button
+            id="navReadingBtn"
+            type="button"
+            aria-expanded="false"
+            aria-haspopup="true"
+            class="min-h-[36px] text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+          >
+            📚 Reading (11) ▾
+          </button>
+          <div
+            id="readingDropdown"
+            class="hidden fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[54px] sm:top-full sm:mt-1.5 sm:w-[27rem] max-h-[75vh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl p-2 space-y-2 z-50"
+          ></div>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Practice Gym View -->
+  <div id="practiceView" class="p-3 sm:p-4 md:p-6">
+    <div class="max-w-5xl mx-auto space-y-4 sm:space-y-5 min-w-0">
 
     <!-- Top Header -->
     <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-3 sm:gap-4">
@@ -352,6 +399,59 @@
       </div>
 
     </div>
+    </div>
+  </div>
+
+  <!-- Reading Guides View (untouched standalone HTML guides loaded in full-bleed iframe) -->
+  <div id="readingView" class="hidden flex flex-col">
+    <div class="bg-[var(--card)] border-b border-[var(--border)] px-3 sm:px-4 py-2">
+      <div class="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div class="w-full sm:flex-1 sm:min-w-0 sm:max-w-lg">
+          <select
+            id="readingSelect"
+            aria-label="Select a reading guide"
+            class="w-full text-xs sm:text-sm font-medium px-2.5 py-1.5 rounded-lg bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+          ></select>
+        </div>
+        <div class="flex items-center justify-between sm:justify-end gap-1.5 flex-wrap shrink-0">
+          <button
+            id="readingPrevBtn"
+            type="button"
+            class="min-h-[34px] text-xs font-medium px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] disabled:opacity-40 cursor-pointer"
+          >
+            ← Prev
+          </button>
+          <button
+            id="readingNextBtn"
+            type="button"
+            class="min-h-[34px] text-xs font-medium px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] disabled:opacity-40 cursor-pointer"
+          >
+            Next →
+          </button>
+          <a
+            id="readingOpenTabLink"
+            href="#"
+            target="_blank"
+            rel="noopener"
+            class="min-h-[34px] inline-flex items-center text-xs font-medium px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90"
+          >
+            ↗ Open Full Tab
+          </a>
+          <button
+            id="backToPracticeBtn"
+            type="button"
+            class="min-h-[34px] text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer"
+          >
+            🏋️ Practice
+          </button>
+        </div>
+      </div>
+    </div>
+    <iframe
+      id="readingFrame"
+      title="Data Engineering Reading Guide"
+      class="w-full border-0 bg-white reading-frame-wrap"
+    ></iframe>
   </div>
 
   <script>
@@ -1503,9 +1603,247 @@
       setNavCollapsed(!navCollapsed);
     });
 
+    // Top Nav: Practice <-> Reading (11 untouched HTML guides)
+    const READING_GUIDES = [
+      {
+        slug: "phase-1-python-ingestion",
+        group: "Phase Guides (Phases 1–5)",
+        shortLabel: "Phase 1 Guide",
+        title: "Phase 1: Production-Style Python Ingestion Pipeline",
+        path: "readings/phase1_python_ingestion_site.html"
+      },
+      {
+        slug: "phase-2-sql-dimensional-modeling",
+        group: "Phase Guides (Phases 1–5)",
+        shortLabel: "Phase 2 Guide",
+        title: "Phase 2: PostgreSQL, Star Schema, SCD Type 2 & Window Functions",
+        path: "readings/phase_2_sql_dimensional_modeling_guide.html"
+      },
+      {
+        slug: "phase-3-docker-minio-duckdb",
+        group: "Phase Guides (Phases 1–5)",
+        shortLabel: "Phase 3 Guide",
+        title: "Phase 3: Docker Compose, MinIO Data Lake & DuckDB",
+        path: "readings/phase_3_docker_compose_minio_data_lake_duckdb.html"
+      },
+      {
+        slug: "phase-4-bigquery-dbt-core",
+        group: "Phase Guides (Phases 1–5)",
+        shortLabel: "Phase 4 Guide",
+        title: "Phase 4: Cloud Warehouse (BigQuery) & dbt Core",
+        path: "readings/phase_4_cloud_warehouse_bigquery_dbt_core_showcase.html"
+      },
+      {
+        slug: "phase-5-airflow-cicd-hub",
+        group: "Phase Guides (Phases 1–5)",
+        shortLabel: "Phase 5 Guide",
+        title: "Phase 5: Apache Airflow Orchestration, GitHub Actions CI/CD & Production Capstone",
+        path: "readings/phase_5_airflow_ci_cd_hub.html"
+      },
+      {
+        slug: "deep-dive-python-ingestion",
+        group: "Zero-to-Production Deep Dives",
+        shortLabel: "Python Ingestion (Z2P)",
+        title: "Production-Style Python Ingestion Pipeline: Zero to Production",
+        path: "readings/production_style_python_ingestion_pipeline_zero_to_production.html"
+      },
+      {
+        slug: "deep-dive-relational-sql-modeling",
+        group: "Zero-to-Production Deep Dives",
+        shortLabel: "Relational SQL & Modeling (Z2P)",
+        title: "Relational Databases, Advanced SQL & Dimensional Modeling",
+        path: "readings/relational_databases_advanced_sql_dimensional_modeling.html"
+      },
+      {
+        slug: "deep-dive-storage-engines-lakes",
+        group: "Zero-to-Production Deep Dives",
+        shortLabel: "Storage Engines & Data Lakes (Z2P)",
+        title: "Storage Engines, Data Lakes, Docker & File Formats: Zero to Production",
+        path: "readings/storage_engines_data_lakes_docker_file_formats_zero_to_production.html"
+      },
+      {
+        slug: "deep-dive-cloud-warehouses-dbt",
+        group: "Zero-to-Production Deep Dives",
+        shortLabel: "Cloud Warehouses & dbt (Z2P)",
+        title: "Cloud Data Warehouses & dbt Explained: Zero to Production",
+        path: "readings/cloud_data_warehouses_dbt_explained_zero_to_production.html"
+      },
+      {
+        slug: "deep-dive-airflow-terraform-cicd",
+        group: "Zero-to-Production Deep Dives",
+        shortLabel: "Airflow, Terraform & CI/CD (Z2P)",
+        title: "Apache Airflow, Terraform IaC & CI/CD Explained: Zero to Production",
+        path: "readings/apache_airflow_terraform_iac_ci_cd_explained_zero_to_production.html"
+      },
+      {
+        slug: "deep-dive-spark-kafka-streaming",
+        group: "Zero-to-Production Deep Dives",
+        shortLabel: "Spark, PySpark & Kafka Streaming",
+        title: "Apache Spark, PySpark & Real-Time Streaming (Kafka + Structured Streaming)",
+        path: "readings/apache_spark_pyspark_real_time_streaming_kafka_structured_streaming.html"
+      }
+    ];
+
+    let appMode = "practice";
+    let activeReadingSlug = READING_GUIDES[0].slug;
+    const practiceViewEl = document.getElementById("practiceView");
+    const readingViewEl = document.getElementById("readingView");
+    const navPracticeBtnEl = document.getElementById("navPracticeBtn");
+    const navReadingBtnEl = document.getElementById("navReadingBtn");
+    const readingMenuWrapperEl = document.getElementById("readingMenuWrapper");
+    const readingDropdownEl = document.getElementById("readingDropdown");
+    const readingSelectEl = document.getElementById("readingSelect");
+    const readingPrevBtnEl = document.getElementById("readingPrevBtn");
+    const readingNextBtnEl = document.getElementById("readingNextBtn");
+    const readingOpenTabLinkEl = document.getElementById("readingOpenTabLink");
+    const readingFrameEl = document.getElementById("readingFrame");
+
+    function buildReadingControls() {
+      readingDropdownEl.innerHTML = "";
+      readingSelectEl.innerHTML = "";
+
+      const groups = ["Phase Guides (Phases 1–5)", "Zero-to-Production Deep Dives"];
+      groups.forEach(groupName => {
+        const items = READING_GUIDES.filter(g => g.group === groupName);
+
+        const groupHeading = document.createElement("div");
+        groupHeading.className = "px-2 pt-1.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]";
+        groupHeading.textContent = groupName;
+        readingDropdownEl.appendChild(groupHeading);
+
+        const optGroup = document.createElement("optgroup");
+        optGroup.label = groupName;
+
+        items.forEach(g => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.dataset.slug = g.slug;
+          btn.className = "reading-dropdown-item w-full text-left px-2.5 py-2 rounded-lg text-xs transition flex flex-col gap-0.5 cursor-pointer hover:bg-[var(--content)] text-[var(--foreground)]";
+
+          const topLine = document.createElement("span");
+          topLine.className = "font-semibold";
+          topLine.textContent = g.shortLabel;
+
+          const subLine = document.createElement("span");
+          subLine.className = "text-[11px] text-[var(--muted-foreground)] leading-snug";
+          subLine.textContent = g.title;
+
+          btn.appendChild(topLine);
+          btn.appendChild(subLine);
+          btn.addEventListener("click", () => setAppMode("reading", g.slug));
+          readingDropdownEl.appendChild(btn);
+
+          const opt = document.createElement("option");
+          opt.value = g.slug;
+          opt.textContent = `${g.shortLabel} — ${g.title}`;
+          optGroup.appendChild(opt);
+        });
+
+        readingSelectEl.appendChild(optGroup);
+      });
+    }
+
+    function setReadingDropdownOpen(open) {
+      if (open) {
+        readingDropdownEl.classList.remove("hidden");
+        navReadingBtnEl.setAttribute("aria-expanded", "true");
+      } else {
+        readingDropdownEl.classList.add("hidden");
+        navReadingBtnEl.setAttribute("aria-expanded", "false");
+      }
+    }
+
+    function updateNavStyles() {
+      const activeCls = "min-h-[36px] text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer";
+      const idleCls = "min-h-[36px] text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer";
+      navPracticeBtnEl.className = appMode === "practice" ? activeCls : idleCls;
+      navReadingBtnEl.className = appMode === "reading" ? activeCls : idleCls;
+
+      document.querySelectorAll(".reading-dropdown-item").forEach(btn => {
+        const isCurrent = appMode === "reading" && btn.dataset.slug === activeReadingSlug;
+        btn.classList.toggle("bg-[var(--content)]", isCurrent);
+        btn.classList.toggle("ring-1", isCurrent);
+        btn.classList.toggle("ring-[var(--primary)]", isCurrent);
+      });
+    }
+
+    function setAppMode(mode, slug = null) {
+      if (mode === "reading") {
+        const targetIdx = Math.max(0, READING_GUIDES.findIndex(g => g.slug === (slug || activeReadingSlug)));
+        const guide = READING_GUIDES[targetIdx];
+        appMode = "reading";
+        activeReadingSlug = guide.slug;
+
+        practiceViewEl.classList.add("hidden");
+        readingViewEl.classList.remove("hidden");
+        setReadingDropdownOpen(false);
+
+        if (readingFrameEl.getAttribute("src") !== guide.path) {
+          readingFrameEl.setAttribute("src", guide.path);
+        }
+        readingSelectEl.value = guide.slug;
+        readingOpenTabLinkEl.href = guide.path;
+        readingPrevBtnEl.disabled = targetIdx <= 0;
+        readingNextBtnEl.disabled = targetIdx >= READING_GUIDES.length - 1;
+
+        updateNavStyles();
+        if (window.location.hash !== `#read/${guide.slug}`) {
+          history.replaceState(null, "", `#read/${guide.slug}`);
+        }
+        window.scrollTo({ top: 0, behavior: "instant" });
+        return;
+      }
+
+      appMode = "practice";
+      readingViewEl.classList.add("hidden");
+      practiceViewEl.classList.remove("hidden");
+      setReadingDropdownOpen(false);
+      updateNavStyles();
+      if (window.location.hash !== "#practice") {
+        history.replaceState(null, "", "#practice");
+      }
+    }
+
+    buildReadingControls();
+    navPracticeBtnEl.addEventListener("click", () => setAppMode("practice"));
+    document.getElementById("backToPracticeBtn").addEventListener("click", () => setAppMode("practice"));
+    navReadingBtnEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setReadingDropdownOpen(readingDropdownEl.classList.contains("hidden"));
+    });
+    readingSelectEl.addEventListener("change", () => setAppMode("reading", readingSelectEl.value));
+    readingPrevBtnEl.addEventListener("click", () => {
+      const idx = READING_GUIDES.findIndex(g => g.slug === activeReadingSlug);
+      if (idx > 0) setAppMode("reading", READING_GUIDES[idx - 1].slug);
+    });
+    readingNextBtnEl.addEventListener("click", () => {
+      const idx = READING_GUIDES.findIndex(g => g.slug === activeReadingSlug);
+      if (idx >= 0 && idx < READING_GUIDES.length - 1) setAppMode("reading", READING_GUIDES[idx + 1].slug);
+    });
+    document.addEventListener("click", (e) => {
+      if (!readingMenuWrapperEl.contains(e.target)) {
+        setReadingDropdownOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") setReadingDropdownOpen(false);
+    });
+    window.addEventListener("blur", () => setReadingDropdownOpen(false));
+
     // Initialize
     checkLocalServer();
     renderCurrentSituation();
+    const initialHash = window.location.hash || "";
+    if (initialHash.startsWith("#read/")) {
+      const reqSlug = initialHash.slice(6);
+      if (READING_GUIDES.some(g => g.slug === reqSlug)) {
+        setAppMode("reading", reqSlug);
+      } else {
+        setAppMode("practice");
+      }
+    } else {
+      updateNavStyles();
+    }
   </script>
 </body>
 </html>
