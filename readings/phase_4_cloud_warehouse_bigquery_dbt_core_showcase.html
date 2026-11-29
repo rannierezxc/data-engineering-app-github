@@ -1,0 +1,2587 @@
+<!DOCTYPE html>
+<html lang="en" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phase 4: Cloud Warehouse (BigQuery) & dbt Core</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+          colors: {
+            slatebg: '#0B1120',
+            carddark: '#111827',
+            cardelev: '#1E293B',
+            dbt: '#FF694B',
+            bq: '#38BDF8',
+            duck: '#FBBF24',
+            pass: '#10B981',
+          },
+          boxShadow: {
+            glowDbt: '0 0 28px -6px rgba(255, 105, 75, 0.45)',
+            glowBq: '0 0 28px -6px rgba(56, 189, 248, 0.45)',
+            glowDuck: '0 0 28px -6px rgba(251, 191, 36, 0.4)',
+            glowPass: '0 0 28px -6px rgba(16, 185, 129, 0.45)',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    /* Custom Glassmorphism & Animations */
+    :root {
+      color-scheme: dark;
+    }
+    html:not(.dark) {
+      color-scheme: light;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Ambient background mesh */
+    .hero-mesh {
+      background-image:
+        radial-gradient(at 15% 20%, rgba(255, 105, 75, 0.14) 0px, transparent 48%),
+        radial-gradient(at 85% 15%, rgba(56, 189, 248, 0.15) 0px, transparent 50%),
+        radial-gradient(at 50% 85%, rgba(16, 185, 129, 0.09) 0px, transparent 55%);
+    }
+    html:not(.dark) .hero-mesh {
+      background-image:
+        radial-gradient(at 15% 20%, rgba(255, 105, 75, 0.10) 0px, transparent 48%),
+        radial-gradient(at 85% 15%, rgba(56, 189, 248, 0.12) 0px, transparent 50%),
+        radial-gradient(at 50% 85%, rgba(16, 185, 129, 0.08) 0px, transparent 55%);
+    }
+
+    /* Subtle dot grid */
+    .bg-grid-pattern {
+      background-size: 28px 28px;
+      background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+    }
+    html:not(.dark) .bg-grid-pattern {
+      background-image: radial-gradient(rgba(100, 116, 139, 0.18) 1px, transparent 1px);
+    }
+
+    /* Glass card helper */
+    .glass-card {
+      background: rgba(17, 24, 39, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+    }
+    html:not(.dark) .glass-card {
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(203, 213, 225, 0.9);
+      box-shadow: 0 6px 24px -8px rgba(15, 23, 42, 0.07);
+    }
+
+    /* Scroll Reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(22px);
+      transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1), transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Animated SVG Lineage Path */
+    @keyframes flowDash {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    .dag-edge {
+      fill: none;
+      stroke-width: 2;
+      transition: stroke 0.25s ease, opacity 0.25s ease, stroke-width 0.25s ease;
+    }
+    .dag-edge-active {
+      stroke-dasharray: 6 6;
+      animation: flowDash 0.85s linear infinite;
+      stroke-width: 2.75;
+    }
+
+    /* DAG Node States */
+    .dag-node {
+      transition: transform 0.22s ease, box-shadow 0.22s ease, opacity 0.25s ease, border-color 0.25s ease;
+      cursor: pointer;
+    }
+    .dag-node:hover {
+      transform: translateY(-2px);
+    }
+    .dag-node.dimmed {
+      opacity: 0.26;
+      filter: grayscale(40%);
+    }
+    .dag-node.selected {
+      transform: scale(1.03);
+      z-index: 20;
+    }
+
+    /* Row Flash Animation for SCD2 Simulator */
+    @keyframes rowHighlightNew {
+      0% { background-color: rgba(16, 185, 129, 0.35); }
+      100% { background-color: transparent; }
+    }
+    @keyframes rowHighlightClosed {
+      0% { background-color: rgba(251, 191, 36, 0.3); }
+      100% { background-color: transparent; }
+    }
+    .flash-new {
+      animation: rowHighlightNew 1.3s ease-out;
+    }
+    .flash-closed {
+      animation: rowHighlightClosed 1.3s ease-out;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.32);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Code syntax colors */
+    .tok-kw { color: #FF694B; font-weight: 500; }
+    .tok-fn { color: #38BDF8; }
+    .tok-str { color: #10B981; }
+    .tok-num { color: #FBBF24; }
+    .tok-cmt { color: #64748B; font-style: italic; }
+    .tok-jinja { color: #C084FC; font-weight: 500; }
+
+    /* Nav active pill */
+    .nav-link.active {
+      color: #FF694B;
+      background: rgba(255, 105, 75, 0.12);
+    }
+  </style>
+</head>
+
+<body class="bg-slate-50 text-slate-900 dark:bg-slatebg dark:text-slate-100 antialiased selection:bg-dbt/30 selection:text-dbt transition-colors duration-300">
+
+  <!-- Scroll Progress Bar -->
+  <div class="fixed top-0 left-0 right-0 z-50 h-1 bg-transparent pointer-events-none">
+    <div id="scroll-progress" class="h-full w-0 bg-gradient-to-r from-dbt via-bq to-pass transition-all duration-75"></div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-6 right-6 z-50 translate-y-20 opacity-0 pointer-events-none transition-all duration-300 flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 dark:bg-slate-800 text-white border border-slate-700 shadow-2xl text-sm font-medium">
+    <span class="w-2.5 h-2.5 rounded-full bg-pass animate-pulse"></span>
+    <span id="toast-message">Copied to clipboard!</span>
+  </div>
+
+  <!-- Sticky Navigation Bar -->
+  <header class="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-slatebg/85 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16">
+        <!-- Brand -->
+        <a href="#hero" class="flex items-center gap-3 group">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-dbt to-bq flex items-center justify-center shadow-glowDbt group-hover:scale-105 transition-transform">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+            </svg>
+          </div>
+          <div class="leading-tight">
+            <span class="block text-sm font-bold tracking-tight text-slate-900 dark:text-white">Phase 4 · Cloud ELT</span>
+            <span class="block text-[11px] font-mono text-slate-500 dark:text-slate-400">BigQuery + dbt Core</span>
+          </div>
+        </a>
+
+        <!-- Desktop Navigation -->
+        <nav class="hidden lg:flex items-center gap-1" aria-label="Primary Navigation">
+          <a href="#hero" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-dbt transition-colors">Overview</a>
+          <a href="#lineage" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-dbt transition-colors">Lineage DAG</a>
+          <a href="#analytics" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-dbt transition-colors">Analytics</a>
+          <a href="#curriculum" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-dbt transition-colors">Curriculum</a>
+          <a href="#scd2" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-dbt transition-colors">SCD2 Sim</a>
+          <a href="#roadmap" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-dbt transition-colors">15-Step Build</a>
+          <a href="#break-lab" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-dbt transition-colors">Break Lab</a>
+          <a href="#readiness" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-dbt transition-colors">Readiness</a>
+        </nav>
+
+        <!-- Actions: Theme Toggle & Mobile Menu -->
+        <div class="flex items-center gap-2">
+          <button id="theme-toggle" type="button" aria-label="Toggle Light/Dark Mode" class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-dbt transition-colors">
+            <!-- Sun Icon (shown in dark mode) -->
+            <svg id="icon-sun" class="w-4 h-4 hidden dark:block text-duck" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+            </svg>
+            <!-- Moon Icon (shown in light mode) -->
+            <svg id="icon-moon" class="w-4 h-4 block dark:hidden text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+            </svg>
+          </button>
+
+          <button id="mobile-menu-btn" type="button" aria-label="Open Menu" class="lg:hidden p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Drawer Menu -->
+    <div id="mobile-drawer" class="hidden lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slatebg px-4 pt-2 pb-4 space-y-1">
+      <a href="#hero" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">1. Overview & KPIs</a>
+      <a href="#lineage" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">2. Interactive Lineage DAG</a>
+      <a href="#analytics" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">3. Charts & Warehouse Compare</a>
+      <a href="#curriculum" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">4. 4-Week Curriculum</a>
+      <a href="#scd2" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">5. SCD Type 2 Simulator</a>
+      <a href="#roadmap" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">6. 15-Step Build & Code</a>
+      <a href="#break-lab" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">7. Break It on Purpose Lab</a>
+      <a href="#readiness" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">8. Readiness Hub & SOS</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- =====================================================================
+         SECTION 1: HERO & BIG PICTURE OVERVIEW
+    ===================================================================== -->
+    <section id="hero" class="relative overflow-hidden hero-mesh bg-grid-pattern pt-14 pb-20 lg:pt-20 lg:pb-28 border-b border-slate-200/70 dark:border-slate-800/70">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        <!-- Badge -->
+        <div class="flex flex-wrap items-center gap-3 mb-6 reveal">
+          <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold tracking-wide bg-dbt/15 text-dbt border border-dbt/30">
+            <span class="w-2 h-2 rounded-full bg-dbt animate-ping"></span>
+            Phase 4 · Weeks 13–16 · Modern Data Stack
+          </span>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-mono bg-pass/15 text-pass border border-pass/30">
+            PASS=44 · WARN=0 · ERROR=0
+          </span>
+        </div>
+
+        <!-- Headline & Subtitle -->
+        <div class="max-w-4xl reveal">
+          <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.08] mb-6">
+            Cloud Warehouse <span class="text-transparent bg-clip-text bg-gradient-to-r from-bq via-sky-300 to-pass">(BigQuery)</span> &amp; <span class="text-transparent bg-clip-text bg-gradient-to-r from-dbt to-amber-400">dbt Core</span>
+          </h1>
+          <p class="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed mb-6 max-w-3xl">
+            In Phase 2 you wrote SQL transformations by hand in PostgreSQL and orchestrated them from Python—fine for 3 tables, fragile at company scale. Phase 4 transitions your platform to modern <strong class="text-slate-900 dark:text-white">ELT</strong>: loading Parquet into an interchangeable cloud warehouse (<strong class="text-bq">Google BigQuery</strong> + <strong class="text-duck">local DuckDB</strong> mirror) and letting <strong class="text-dbt">dbt Core</strong> automatically resolve dependencies, build <code class="font-mono text-sm px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800">staging → intermediate → marts</code>, test every assumption, and generate lineage docs.
+          </p>
+
+          <!-- CTA Buttons -->
+          <div class="flex flex-wrap gap-3 mb-12">
+            <a href="#lineage" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm bg-dbt hover:bg-dbt/90 text-white shadow-glowDbt transition-all">
+              Explore Lineage DAG
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
+            </a>
+            <a href="#scd2" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm bg-white dark:bg-slate-800/90 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700 transition-all">
+              Try SCD2 Simulator
+            </a>
+            <a href="#break-lab" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm bg-bq/10 hover:bg-bq/20 text-bq border border-bq/30 transition-all">
+              Break It on Purpose Lab
+            </a>
+          </div>
+        </div>
+
+        <!-- 4 Animated KPI Stat Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10 reveal">
+          <!-- KPI 1 -->
+          <div class="glass-card rounded-2xl p-5 hover:border-pass/50 transition-all group">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">dbt Build Nodes</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-pass/15 text-pass">5.26s</span>
+            </div>
+            <div class="flex items-baseline gap-2">
+              <span class="kpi-counter text-4xl font-extrabold text-slate-900 dark:text-white" data-target="44">0</span>
+              <span class="text-sm font-semibold text-pass">100% PASS</span>
+            </div>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">1 seed · 1 snapshot · 8 models · 34 tests executed in DAG order</p>
+          </div>
+
+          <!-- KPI 2 -->
+          <div class="glass-card rounded-2xl p-5 hover:border-dbt/50 transition-all group">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Automated Tests</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-dbt/15 text-dbt">4 Types</span>
+            </div>
+            <div class="flex items-baseline gap-2">
+              <span class="kpi-counter text-4xl font-extrabold text-slate-900 dark:text-white" data-target="34">0</span>
+              <span class="text-sm font-semibold text-dbt">Data Assertions</span>
+            </div>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Built-in generic, <code class="font-mono">dbt_utils</code>, custom generic &amp; 2 singular tests</p>
+          </div>
+
+          <!-- KPI 3 -->
+          <div class="glass-card rounded-2xl p-5 hover:border-bq/50 transition-all group">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Warehouses</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-bq/15 text-bq">1 Codebase</span>
+            </div>
+            <div class="flex items-baseline gap-2">
+              <span class="kpi-counter text-4xl font-extrabold text-slate-900 dark:text-white" data-target="2">0</span>
+              <span class="text-sm font-semibold text-bq">Interchangeable</span>
+            </div>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400"><strong class="text-duck">DuckDB</strong> local file (dev/CI) &amp; <strong class="text-bq">Google BigQuery</strong> cloud</p>
+          </div>
+
+          <!-- KPI 4 -->
+          <div class="glass-card rounded-2xl p-5 hover:border-duck/50 transition-all group">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Tracked Cities</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-duck/15 text-duck">120 rows/day</span>
+            </div>
+            <div class="flex items-baseline gap-2">
+              <span class="kpi-counter text-4xl font-extrabold text-slate-900 dark:text-white" data-target="5">0</span>
+              <span class="text-sm font-semibold text-duck">Hourly Feeds</span>
+            </div>
+            <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Manila, Cebu, Davao, Singapore &amp; Tokyo (360 rows / 3-day load)</p>
+          </div>
+        </div>
+
+        <!-- 5 Key Deliverables Interactive Cards -->
+        <div class="reveal">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">5 Core Phase 4 Deliverables — Click to Inspect</h2>
+            <span class="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">Why employers care: SQL + dbt + Cloud Warehouse is the core modern data stack</span>
+          </div>
+          <div id="deliverables-grid" class="grid grid-cols-1 md:grid-cols-5 gap-3">
+            <!-- Populated by JS -->
+          </div>
+          <div id="deliverable-detail" class="mt-3 glass-card rounded-2xl p-4 border-l-4 border-l-dbt text-sm text-slate-600 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SECTION 2: INTERACTIVE LINEAGE GRAPH (DAG) EXPLORER
+    ===================================================================== -->
+    <section id="lineage" class="py-20 border-b border-slate-200/70 dark:border-slate-800/70">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8 reveal">
+          <div>
+            <span class="text-xs font-mono font-semibold uppercase tracking-widest text-dbt">Interactive Architecture DAG</span>
+            <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-1">Project Lineage Explorer</h2>
+            <p class="text-slate-600 dark:text-slate-400 mt-2 max-w-2xl text-sm sm:text-base">
+              Click any node to illuminate its full upstream &amp; downstream dependency chain via <code class="font-mono text-dbt">{{ source() }}</code> and <code class="font-mono text-dbt">{{ ref() }}</code>, and inspect its materialization, schema, grain, SQL logic, and data tests.
+            </p>
+          </div>
+
+          <!-- Layer Filter Buttons -->
+          <div class="flex flex-wrap gap-2" id="dag-filters">
+            <button data-layer="all" class="dag-filter-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-dbt text-white shadow-glowDbt transition-all">All Layers (12)</button>
+            <button data-layer="raw" class="dag-filter-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 transition-all">Raw / Seeds</button>
+            <button data-layer="staging" class="dag-filter-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 transition-all">Staging</button>
+            <button data-layer="intermediate" class="dag-filter-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 transition-all">Intermediate</button>
+            <button data-layer="marts" class="dag-filter-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 transition-all">Marts</button>
+          </div>
+        </div>
+
+        <!-- DAG Canvas Container -->
+        <div class="glass-card rounded-3xl p-4 sm:p-6 mb-6 reveal overflow-x-auto">
+          <div class="flex items-center justify-between mb-4 text-xs text-slate-500 dark:text-slate-400">
+            <div class="flex flex-wrap items-center gap-4">
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-duck"></span> Lake / Loader / Raw / Seed</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-bq"></span> Staging (View)</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span> Intermediate / Snapshot</span>
+              <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-pass"></span> Marts (Table)</span>
+            </div>
+            <button id="dag-reset-btn" class="px-3 py-1 rounded-lg bg-slate-200 dark:bg-slate-800 hover:text-dbt font-mono text-[11px] transition-colors">Reset Selection</button>
+          </div>
+
+          <!-- Responsive scrollable DAG board (min-width keeps columns crisp) -->
+          <div id="dag-board" class="relative min-w-[980px] h-[410px] rounded-2xl bg-slate-100/70 dark:bg-slatebg/90 border border-slate-200 dark:border-slate-800 p-4 select-none">
+            <!-- Dynamic SVG Edges Layer -->
+            <svg id="dag-svg" class="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true"></svg>
+
+            <!-- 6 Column Grid for Exact DAG Flow -->
+            <div class="relative z-10 grid grid-cols-6 gap-4 h-full items-center">
+              <!-- Col 1: Sources / Lake / Seed -->
+              <div class="flex flex-col justify-around h-full py-4 gap-4">
+                <div id="node-minio_lake" data-node="minio_lake" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-duck/60 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-duck font-bold">Data Lake</div>
+                  <div class="text-xs font-bold text-slate-900 dark:text-white mt-0.5 leading-snug">MinIO Lake</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">Curated Parquet</div>
+                </div>
+                <div id="node-seed_cities" data-node="seed_cities" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-duck/60 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-duck font-bold">Seed (CSV)</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">seeds/cities.csv</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">5 cities ref data</div>
+                </div>
+              </div>
+
+              <!-- Col 2: Loader & Snapshot -->
+              <div class="flex flex-col justify-around h-full py-4 gap-4">
+                <div id="node-load_warehouse" data-node="load_warehouse" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-slate-400/60 dark:border-slate-600 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-slate-500 dark:text-slate-400 font-bold">Python ELT ("L")</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">load-warehouse</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">Idempotent day load</div>
+                </div>
+                <div id="node-snap_cities" data-node="snap_cities" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-purple-400/70 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-purple-400 font-bold">Snapshot (SCD2)</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">snap_cities</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">strategy: check</div>
+                </div>
+              </div>
+
+              <!-- Col 3: Raw Table & Dim History -->
+              <div class="flex flex-col justify-between h-full py-6 gap-4">
+                <div id="node-raw_weather_readings" data-node="raw_weather_readings" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-duck/80 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-duck font-bold">Source · raw</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">raw.weather_readings</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">BigQuery / DuckDB</div>
+                </div>
+                <div id="node-dim_locations_history" data-node="dim_locations_history" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-pass/80 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-pass font-bold">Mart · Table (SCD2)</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">dim_locations_history</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">All city versions</div>
+                </div>
+              </div>
+
+              <!-- Col 4: Staging Models -->
+              <div class="flex flex-col justify-center h-full gap-10">
+                <div id="node-stg_weather_readings" data-node="stg_weather_readings" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-bq/80 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-bq font-bold">Staging · View</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">stg_weather_readings</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">Dedup + Surrogate Key</div>
+                </div>
+                <div id="node-stg_seeds_cities" data-node="stg_seeds_cities" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-bq/80 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-bq font-bold">Staging · View</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">stg_seeds_cities</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">Cross-DB float casts</div>
+                </div>
+              </div>
+
+              <!-- Col 5: Intermediate & Dim Locations -->
+              <div class="flex flex-col justify-between h-full py-5 gap-3">
+                <div id="node-int_weather_readings_enriched" data-node="int_weather_readings_enriched" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-purple-400/80 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-purple-400 font-bold">Intermediate · View</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">int_weather_readings_enriched</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">Join + temp bands</div>
+                </div>
+                <div id="node-int_weather_daily_city" data-node="int_weather_daily_city" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-purple-400/80 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-purple-400 font-bold">Intermediate · View</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">int_weather_daily_city</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">City-day rollup</div>
+                </div>
+                <div id="node-dim_locations" data-node="dim_locations" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-pass/80 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-pass font-bold">Mart · Table (SCD1)</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">dim_locations</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">Current city attrs</div>
+                </div>
+              </div>
+
+              <!-- Col 6: Final Fact Marts -->
+              <div class="flex flex-col justify-center h-full gap-10">
+                <div id="node-fct_hourly_weather" data-node="fct_hourly_weather" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-pass/90 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-pass font-bold">Mart · Fact Table</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">fct_hourly_weather</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">1 row / city / hour</div>
+                </div>
+                <div id="node-fct_daily_weather" data-node="fct_daily_weather" class="dag-node rounded-xl p-3 bg-white dark:bg-carddark border-2 border-pass/90 shadow-sm">
+                  <div class="text-[10px] font-mono uppercase text-pass font-bold">Mart · Fact Table</div>
+                  <div class="text-xs font-mono font-bold text-slate-900 dark:text-white mt-0.5">fct_daily_weather</div>
+                  <div class="text-[10px] text-slate-500 dark:text-slate-400">7d rolling avg + LAG</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- DAG Node Inspector Panel -->
+        <div id="dag-inspector" class="glass-card rounded-3xl p-6 reveal border-t-4 border-t-dbt">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SECTION 3: INTERACTIVE CHARTS & ARCHITECTURE ANALYTICS
+    ===================================================================== -->
+    <section id="analytics" class="py-20 border-b border-slate-200/70 dark:border-slate-800/70 bg-slate-100/50 dark:bg-slate-900/30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="mb-10 reveal">
+          <span class="text-xs font-mono font-semibold uppercase tracking-widest text-bq">Architecture Analytics</span>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-1">Build Composition, Test Coverage &amp; Dual Warehouses</h2>
+          <p class="text-slate-600 dark:text-slate-400 mt-2 max-w-2xl text-sm sm:text-base">
+            Inspect the exact distribution of the 44 dbt build nodes, how automated tests defend all five data quality dimensions, and how one dbt project runs identically on DuckDB and BigQuery.
+          </p>
+        </div>
+
+        <!-- 2 Interactive Chart.js Cards -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-10 reveal">
+          <!-- Chart 1: Doughnut -->
+          <div class="glass-card rounded-3xl p-6 flex flex-col">
+            <div class="flex items-start justify-between gap-2 mb-4">
+              <div>
+                <h3 class="text-lg font-bold text-slate-900 dark:text-white">dbt Build Composition (44 Total Nodes)</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Executed via <code class="font-mono text-dbt">dbt build</code> in 5.26s — zero errors, zero skips</p>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-pass/15 text-pass">PASS=44</span>
+            </div>
+            <div class="relative h-64 sm:h-72 w-full flex-1">
+              <canvas id="buildCompositionChart"></canvas>
+            </div>
+            <div class="grid grid-cols-5 gap-2 mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 text-center">
+              <div><div class="text-sm font-bold text-pass">34</div><div class="text-[10px] text-slate-500">Tests</div></div>
+              <div><div class="text-sm font-bold text-bq">4</div><div class="text-[10px] text-slate-500">Views</div></div>
+              <div><div class="text-sm font-bold text-dbt">4</div><div class="text-[10px] text-slate-500">Tables</div></div>
+              <div><div class="text-sm font-bold text-duck">1</div><div class="text-[10px] text-slate-500">Seed</div></div>
+              <div><div class="text-sm font-bold text-purple-400">1</div><div class="text-[10px] text-slate-500">Snapshot</div></div>
+            </div>
+          </div>
+
+          <!-- Chart 2: Bar -->
+          <div class="glass-card rounded-3xl p-6 flex flex-col">
+            <div class="flex items-start justify-between gap-2 mb-4">
+              <div>
+                <h3 class="text-lg font-bold text-slate-900 dark:text-white">Testing Coverage Across Data Quality Dimensions</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">34 data tests + source freshness across all 5 interview quality pillars</p>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-bq/15 text-bq">5 Pillars</span>
+            </div>
+            <div class="relative h-64 sm:h-72 w-full flex-1">
+              <canvas id="qualityDimensionsChart"></canvas>
+            </div>
+            <div class="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <span class="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 font-mono">Temp: -90°C to +60°C</span>
+              <span class="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 font-mono">Rain Reconciliation: ≤0.05mm</span>
+              <span class="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 font-mono">Freshness: 36h warn / 72h err</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dual-Warehouse Comparison Card Switcher -->
+        <div class="glass-card rounded-3xl p-6 reveal">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div>
+              <h3 class="text-xl font-bold text-slate-900 dark:text-white">Interchangeable Warehouses Comparison</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Switch targets via <code class="font-mono text-dbt">WAREHOUSE_TARGET</code> in <code class="font-mono">.env</code> and <code class="font-mono">--target bigquery</code> in dbt.</p>
+            </div>
+            <div class="inline-flex p-1 rounded-xl bg-slate-200/80 dark:bg-slate-800 self-start" id="warehouse-switcher">
+              <button data-wh="both" class="wh-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition-all">Side-by-Side</button>
+              <button data-wh="duckdb" class="wh-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 transition-all">DuckDB</button>
+              <button data-wh="bigquery" class="wh-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 transition-all">BigQuery</button>
+              <button data-wh="snowflake" class="wh-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 transition-all">Snowflake Note</button>
+            </div>
+          </div>
+
+          <div id="warehouse-cards" class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <!-- DuckDB Card -->
+            <div id="wh-card-duckdb" class="rounded-2xl p-5 bg-white/80 dark:bg-slatebg/80 border border-duck/40">
+              <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 rounded-xl bg-duck/15 text-duck flex items-center justify-center font-mono font-bold text-lg">🦆</div>
+                  <div>
+                    <h4 class="font-bold text-slate-900 dark:text-white">Local DuckDB</h4>
+                    <span class="text-xs font-mono text-duck">target: local (default)</span>
+                  </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-duck/15 text-duck">Dev &amp; Phase 5 CI</span>
+              </div>
+              <ul class="space-y-2.5 text-sm text-slate-600 dark:text-slate-300">
+                <li class="flex gap-2"><span class="text-duck font-bold">•</span><span><strong>Storage:</strong> Single local file <code class="font-mono text-xs px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-800">data/warehouse.duckdb</code> — free, no account, instant.</span></li>
+                <li class="flex gap-2"><span class="text-duck font-bold">•</span><span><strong>Arrow Zero-Copy:</strong> <code class="font-mono text-xs">con.register("incoming", table)</code> queries PyArrow directly without copying.</span></li>
+                <li class="flex gap-2"><span class="text-duck font-bold">•</span><span><strong>Idempotency Pattern:</strong> Atomic <code class="font-mono text-xs">BEGIN TRANSACTION → DELETE days → INSERT → COMMIT</code>.</span></li>
+                <li class="flex gap-2"><span class="text-duck font-bold">•</span><span><strong>Snapshots &amp; DML:</strong> Full DML support—unlimited SCD2 snapshot runs locally.</span></li>
+                <li class="flex gap-2"><span class="text-duck font-bold">•</span><span><strong>Gotcha:</strong> Single-writer file lock (close DBeaver before running <code class="font-mono text-xs">dbt build</code>).</span></li>
+              </ul>
+            </div>
+
+            <!-- BigQuery Card -->
+            <div id="wh-card-bigquery" class="rounded-2xl p-5 bg-white/80 dark:bg-slatebg/80 border border-bq/40">
+              <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 rounded-xl bg-bq/15 text-bq flex items-center justify-center font-mono font-bold text-sm">BQ</div>
+                  <div>
+                    <h4 class="font-bold text-slate-900 dark:text-white">Google BigQuery Sandbox</h4>
+                    <span class="text-xs font-mono text-bq">target: bigquery (--target bigquery)</span>
+                  </div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-bq/15 text-bq">Portfolio &amp; Cloud</span>
+              </div>
+              <ul class="space-y-2.5 text-sm text-slate-600 dark:text-slate-300">
+                <li class="flex gap-2"><span class="text-bq font-bold">•</span><span><strong>Sandbox Free Tier:</strong> No credit card, no time limit — <strong>10 GB storage</strong>, <strong>1 TB queries/mo</strong>, 60-day table/partition expiry.</span></li>
+                <li class="flex gap-2"><span class="text-bq font-bold">•</span><span><strong>Idempotent Load Jobs:</strong> Free Parquet load jobs targeting daily partition decorator <code class="font-mono text-xs">table$YYYYMMDD</code> with <code class="font-mono text-xs">WRITE_TRUNCATE</code>.</span></li>
+                <li class="flex gap-2"><span class="text-bq font-bold">•</span><span><strong>No-DML Limit Workaround:</strong> <code class="font-mono text-xs">INSERT/UPDATE/MERGE</code> disabled in Sandbox. First snapshot works; later runs use <code class="font-mono text-xs">--exclude "resource_type: snapshot"</code>.</span></li>
+                <li class="flex gap-2"><span class="text-bq font-bold">•</span><span><strong>Auth &amp; Cost Guardrail:</strong> OAuth via <code class="font-mono text-xs">gcloud auth application-default login</code> + <code class="font-mono text-xs">maximum_bytes_billed: 1000000000</code> (1 GB cap).</span></li>
+              </ul>
+            </div>
+
+            <!-- Snowflake Portability Note (toggled or shown below) -->
+            <div id="wh-card-snowflake" class="hidden lg:col-span-2 rounded-2xl p-5 bg-gradient-to-r from-sky-500/10 via-indigo-500/10 to-purple-500/10 border border-sky-400/30">
+              <div class="flex items-start gap-3">
+                <span class="text-2xl">❄️</span>
+                <div>
+                  <h4 class="font-bold text-slate-900 dark:text-white">Snowflake Portability Note</h4>
+                  <p class="text-sm text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                    Everything you learn in dbt transfers directly to Snowflake (whose free trial lasts 30 days, while BigQuery Sandbox has no time limit). Install <code class="font-mono text-xs px-1 py-0.5 rounded bg-slate-200 dark:bg-slate-800">dbt-snowflake</code>, add a <code class="font-mono text-xs">snowflake</code> output in <code class="font-mono text-xs">profiles.yml</code> using <strong>key-pair authentication</strong> (<code class="font-mono text-xs">private_key_path</code>, since Snowflake is phasing out password-only logins), upload Parquet to a stage, and load with <code class="font-mono text-xs">COPY INTO</code>. Cross-database macros like <code class="font-mono text-xs">dbt.type_float()</code> and <code class="font-mono text-xs">dbt_utils</code> already work across warehouses!
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Always visible compact portability banner when in Side-by-Side -->
+          <div id="snowflake-mini-banner" class="mt-4 rounded-xl px-4 py-3 bg-sky-500/10 border border-sky-400/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <span>❄️ <strong>Snowflake Portable:</strong> Swap <code class="font-mono">profiles.yml</code> (with <code class="font-mono">private_key_path</code> key-pair auth) + stage <code class="font-mono">COPY INTO</code>; <code class="font-mono">dbt.type_float()</code> &amp; <code class="font-mono">dbt_utils</code> work out of the box.</span>
+            <button onclick="selectWarehouseTab('snowflake')" class="text-bq font-semibold hover:underline shrink-0 text-left">Read full note →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SECTION 4: 4-WEEK CURRICULUM & CONCEPT CARDS
+    ===================================================================== -->
+    <section id="curriculum" class="py-20 border-b border-slate-200/70 dark:border-slate-800/70">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 reveal">
+          <div>
+            <span class="text-xs font-mono font-semibold uppercase tracking-widest text-duck">Weeks 13–16 Study Map</span>
+            <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-1">4-Week Curriculum &amp; Core Concepts</h2>
+            <p class="text-slate-600 dark:text-slate-400 mt-2 max-w-2xl text-sm sm:text-base">
+              Master cloud data warehousing, dbt Core transformations, automated testing, and production snapshots in plain English.
+            </p>
+          </div>
+          <button id="toggle-resources-btn" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-200/80 dark:bg-slate-800 hover:border-dbt border border-transparent text-slate-800 dark:text-slate-200 transition-all self-start md:self-auto">
+            📚 Where to Learn (11 Resources)
+            <svg id="resources-chevron" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" /></svg>
+          </button>
+        </div>
+
+        <!-- Collapsible "Where to Learn" Curated Resource Drawer -->
+        <div id="resources-drawer" class="hidden mb-8 glass-card rounded-3xl p-6 border-l-4 border-l-bq">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-bold text-slate-900 dark:text-white text-base">Curated Study Resources (Page 7)</h3>
+            <span class="text-xs font-mono text-bq">Recommended Order: dbt Fundamentals before Step 3</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slatebg/80 border border-slate-200 dark:border-slate-800">
+              <div class="font-bold text-dbt">dbt Learn: dbt Fundamentals (Free)</div>
+              <div class="text-slate-600 dark:text-slate-400 mt-1">Week 14 (~5 hrs). Best single course for dbt—complete before Step 3.</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slatebg/80 border border-slate-200 dark:border-slate-800">
+              <div class="font-bold text-slate-900 dark:text-white">dbt Docs: Project Structure</div>
+              <div class="text-slate-600 dark:text-slate-400 mt-1">Week 14: Official <code class="font-mono">staging / intermediate / marts</code> style conventions.</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slatebg/80 border border-slate-200 dark:border-slate-800">
+              <div class="font-bold text-slate-900 dark:text-white">dbt Docs: Tests, Snapshots, Seeds, Freshness</div>
+              <div class="text-slate-600 dark:text-slate-400 mt-1">Weeks 15–16 official reference manuals.</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slatebg/80 border border-slate-200 dark:border-slate-800">
+              <div class="font-bold text-pass">dbt_utils Package &amp; dbt-duckdb Adapter</div>
+              <div class="text-slate-600 dark:text-slate-400 mt-1">Extra tests/macros (<code class="font-mono">accepted_range</code>, <code class="font-mono">generate_surrogate_key</code>) &amp; local target docs.</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slatebg/80 border border-slate-200 dark:border-slate-800">
+              <div class="font-bold text-bq">BigQuery Sandbox, Partitioning &amp; Skills Boost</div>
+              <div class="text-slate-600 dark:text-slate-400 mt-1">Week 13: Free tier limits, Partitioned/Clustered tables, and hands-on GCP labs.</div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slatebg/80 border border-slate-200 dark:border-slate-800">
+              <div class="font-bold text-duck">DataCamp &amp; Books (Ch. 8 + dbt Chapters)</div>
+              <div class="text-slate-600 dark:text-slate-400 mt-1">Intro to dbt, Intro to BigQuery, Snowflake track (max 45 min/day) &amp; book Ch. 8.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Week Tabs -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6 reveal" id="week-tabs">
+          <button data-week="13" class="week-tab text-left p-4 rounded-2xl border-2 border-bq bg-bq/10 transition-all">
+            <div class="text-[11px] font-mono font-bold text-bq">WEEK 13</div>
+            <div class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">Cloud Data Warehouses</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Build Steps 1–2</div>
+          </button>
+          <button data-week="14" class="week-tab text-left p-4 rounded-2xl border-2 border-transparent glass-card hover:border-dbt/50 transition-all">
+            <div class="text-[11px] font-mono font-bold text-dbt">WEEK 14</div>
+            <div class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">dbt Fundamentals</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Build Steps 3–8</div>
+          </button>
+          <button data-week="15" class="week-tab text-left p-4 rounded-2xl border-2 border-transparent glass-card hover:border-pass/50 transition-all">
+            <div class="text-[11px] font-mono font-bold text-pass">WEEK 15</div>
+            <div class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">Data Quality &amp; Testing</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Build Steps 9–10</div>
+          </button>
+          <button data-week="16" class="week-tab text-left p-4 rounded-2xl border-2 border-transparent glass-card hover:border-purple-400/50 transition-all">
+            <div class="text-[11px] font-mono font-bold text-purple-400">WEEK 16</div>
+            <div class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">Snapshots, Docs &amp; Cloud</div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Build Steps 11–15</div>
+          </button>
+        </div>
+
+        <!-- Active Week Build Banner & Concept Cards Grid -->
+        <div id="week-banner" class="glass-card rounded-2xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 reveal"></div>
+        <div id="concept-cards-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 reveal"></div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SECTION 5: INTERACTIVE SCD TYPE 2 TIME-TRAVEL SIMULATOR (STEP 10)
+    ===================================================================== -->
+    <section id="scd2" class="py-20 border-b border-slate-200/70 dark:border-slate-800/70 bg-slate-100/50 dark:bg-slate-900/30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="mb-8 reveal">
+          <span class="text-xs font-mono font-semibold uppercase tracking-widest text-purple-400">Step 10 Live Simulation</span>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-1">SCD Type 2 Time-Travel Simulator</h2>
+          <p class="text-slate-600 dark:text-slate-400 mt-2 max-w-3xl text-sm sm:text-base">
+            In Phase 2 you wrote ~40 lines of careful SQL for SCD Type 2. In dbt, <code class="font-mono text-purple-400">snapshots/snap_cities.yml</code> manages <code class="font-mono">dbt_valid_from</code> and <code class="font-mono">dbt_valid_to</code> automatically. Step through the exact Manila region experiment below to watch <strong>SCD Type 1</strong> vs <strong>SCD Type 2</strong> diverge in real time!
+          </p>
+        </div>
+
+        <!-- Simulation Stepper Controls -->
+        <div class="glass-card rounded-3xl p-5 sm:p-6 mb-6 reveal">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div class="flex flex-wrap gap-2">
+              <button id="scd-btn-1" onclick="setScdRun(1)" class="scd-run-btn px-4 py-2.5 rounded-xl text-xs font-bold bg-purple-500 text-white shadow-lg transition-all">
+                Run 1: Initial Load (Metro Manila)
+              </button>
+              <button id="scd-btn-2" onclick="setScdRun(2)" class="scd-run-btn px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-purple-500/20 transition-all">
+                Run 2: Edit CSV → NCR
+              </button>
+              <button id="scd-btn-3" onclick="setScdRun(3)" class="scd-run-btn px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-purple-500/20 transition-all">
+                Run 3: Revert CSV → Metro Manila
+              </button>
+            </div>
+            <span id="scd-version-badge" class="px-3 py-1.5 rounded-full text-xs font-mono font-bold bg-pass/15 text-pass border border-pass/30">1 Version Stored</span>
+          </div>
+
+          <!-- Simulated CLI Command Bar -->
+          <div class="rounded-xl bg-slate-950 border border-slate-800 p-3.5 font-mono text-xs text-slate-200 overflow-x-auto mb-6">
+            <div class="flex items-center gap-2 text-[10px] text-slate-500 mb-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+              <span class="ml-1">bash — dbt/weather_dbt</span>
+            </div>
+            <pre id="scd-cli-output" class="whitespace-pre-wrap leading-relaxed text-emerald-300"></pre>
+          </div>
+
+          <!-- Side-by-Side Tables -->
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <!-- Left: SCD Type 1 (dim_locations) -->
+            <div class="xl:col-span-5 rounded-2xl bg-white/80 dark:bg-slatebg/90 border border-slate-200 dark:border-slate-800 p-4 overflow-hidden">
+              <div class="flex items-center justify-between mb-3">
+                <div>
+                  <h3 class="text-sm font-mono font-bold text-slate-900 dark:text-white">dim_locations</h3>
+                  <p class="text-[11px] text-slate-500">SCD Type 1 · Overwrites in place (1 row for Manila)</p>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-bq/15 text-bq">Current Only</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead>
+                    <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <th class="py-2 pr-3">city</th>
+                      <th class="py-2 pr-3">country</th>
+                      <th class="py-2">region</th>
+                    </tr>
+                  </thead>
+                  <tbody id="scd1-tbody" class="divide-y divide-slate-200/70 dark:divide-slate-800/70"></tbody>
+                </table>
+              </div>
+              <p class="mt-3 text-[11px] text-slate-500 dark:text-slate-400 italic">Simple reporting: always reflects today's attributes. Previous region names are lost.</p>
+            </div>
+
+            <!-- Right: SCD Type 2 (dim_locations_history) -->
+            <div class="xl:col-span-7 rounded-2xl bg-white/80 dark:bg-slatebg/90 border border-purple-500/40 p-4 overflow-hidden">
+              <div class="flex items-center justify-between mb-3">
+                <div>
+                  <h3 class="text-sm font-mono font-bold text-slate-900 dark:text-white">dim_locations_history</h3>
+                  <p class="text-[11px] text-slate-500">SCD Type 2 · Powered by <code class="text-purple-400">ref('snap_cities')</code> — History never lost</p>
+                </div>
+                <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/15 text-purple-400">Full Audit Trail</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead>
+                    <tr class="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <th class="py-2 pr-3">city</th>
+                      <th class="py-2 pr-3">region</th>
+                      <th class="py-2 pr-3">valid_from</th>
+                      <th class="py-2 pr-3">valid_to</th>
+                      <th class="py-2">is_current</th>
+                    </tr>
+                  </thead>
+                  <tbody id="scd2-tbody" class="divide-y divide-slate-200/70 dark:divide-slate-800/70"></tbody>
+                </table>
+              </div>
+              <p id="scd-narrative" class="mt-3 text-xs text-slate-600 dark:text-slate-300 bg-purple-500/10 border border-purple-500/20 rounded-xl p-3"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SECTION 6: 15-STEP BUILD ROADMAP & CODE EXPLORER
+    ===================================================================== -->
+    <section id="roadmap" class="py-20 border-b border-slate-200/70 dark:border-slate-800/70">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="mb-10 reveal">
+          <span class="text-xs font-mono font-semibold uppercase tracking-widest text-dbt">Step-by-Step Engineering Guide</span>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-1">15-Step Build Roadmap &amp; Code Explorer</h2>
+          <p class="text-slate-600 dark:text-slate-400 mt-2 max-w-2xl text-sm sm:text-base">
+            Walk through every build milestone from installing <code class="font-mono text-dbt">dbt-core</code> to BigQuery Sandbox deployment and unit-testing with <code class="font-mono text-bq">FakeBigQueryClient</code>.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <!-- Left: 5-Milestone Accordion (Steps 1–15) -->
+          <div class="lg:col-span-6 space-y-3 reveal" id="roadmap-accordion">
+            <!-- Populated by JS -->
+          </div>
+
+          <!-- Right: Interactive Code Explorer -->
+          <div class="lg:col-span-6 lg:sticky lg:top-24 reveal">
+            <div class="rounded-3xl bg-slate-950 border border-slate-800 shadow-2xl overflow-hidden">
+              <!-- Window Header & Copy Button -->
+              <div class="flex items-center justify-between px-4 py-3 bg-slate-900 border-b border-slate-800">
+                <div class="flex items-center gap-2">
+                  <span class="w-3 h-3 rounded-full bg-rose-500/90"></span>
+                  <span class="w-3 h-3 rounded-full bg-amber-400/90"></span>
+                  <span class="w-3 h-3 rounded-full bg-emerald-500/90"></span>
+                  <span id="code-active-path" class="ml-2 text-xs font-mono text-slate-400 truncate max-w-[200px] sm:max-w-xs">weather_pipeline/load_warehouse.py</span>
+                </div>
+                <button id="copy-code-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-dbt text-slate-200 hover:text-white transition-colors">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+                  Copy Code
+                </button>
+              </div>
+
+              <!-- File Tabs -->
+              <div id="code-tabs" class="flex overflow-x-auto gap-1 px-3 py-2 bg-slate-900/70 border-b border-slate-800 text-xs font-mono">
+                <!-- Populated by JS -->
+              </div>
+
+              <!-- Code Display -->
+              <div class="p-4 overflow-x-auto max-h-[500px] overflow-y-auto">
+                <pre id="code-viewer" class="text-xs sm:text-[13px] leading-relaxed font-mono text-slate-200"></pre>
+              </div>
+
+              <!-- Footer Note -->
+              <div id="code-note" class="px-4 py-2.5 bg-slate-900/90 border-t border-slate-800 text-[11px] text-slate-400 font-mono"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SECTION 7: "BREAK IT ON PURPOSE" INTERACTIVE LAB
+    ===================================================================== -->
+    <section id="break-lab" class="py-20 border-b border-slate-200/70 dark:border-slate-800/70 bg-slate-100/50 dark:bg-slate-900/30">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10 reveal">
+          <div>
+            <span class="text-xs font-mono font-semibold uppercase tracking-widest text-rose-500">Chaos Engineering · Page 45</span>
+            <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-1">"Break It on Purpose" Interactive Lab</h2>
+            <p class="text-slate-600 dark:text-slate-400 mt-2 max-w-2xl text-sm sm:text-base">
+              Tests you have never seen fail cannot be trusted. Trigger each of the 8 deliberate mutations below to inspect the simulated dbt / BigQuery output and engineering lesson.
+            </p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="toggleAllExperiments(true)" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-500 hover:bg-rose-500 hover:text-white border border-rose-500/30 transition-all">Trigger All 8</button>
+            <button onclick="toggleAllExperiments(false)" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 transition-all">Reset Lab</button>
+          </div>
+        </div>
+
+        <div id="experiments-grid" class="grid grid-cols-1 md:grid-cols-2 gap-5 reveal">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- =====================================================================
+         SECTION 8: READINESS HUB (DoD, INTERVIEW PITCH, SOS TROUBLESHOOTING)
+    ===================================================================== -->
+    <section id="readiness" class="py-20">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="mb-10 reveal">
+          <span class="text-xs font-mono font-semibold uppercase tracking-widest text-pass">Production &amp; Career Ready</span>
+          <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white mt-1">Readiness Hub: Checklist, Interview Pitch &amp; SOS</h2>
+          <p class="text-slate-600 dark:text-slate-400 mt-2 max-w-2xl text-sm sm:text-base">
+            Track your Phase 4 Definition of Done, rehearse the exact architectural elevator pitch for hiring managers, and instantly diagnose all 14 real-world errors.
+          </p>
+        </div>
+
+        <!-- Top Grid: DoD Checklist + Interview Talking Points -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-10 reveal">
+          <!-- Interactive Definition of Done Checklist -->
+          <div class="lg:col-span-7 glass-card rounded-3xl p-6">
+            <div class="flex items-center justify-between gap-2 mb-4">
+              <div>
+                <h3 class="text-lg font-bold text-slate-900 dark:text-white">Definition of Done (Phase 4)</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Check off milestones as you verify them locally and in BigQuery.</p>
+              </div>
+              <span id="dod-counter" class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-pass/15 text-pass">0 / 9</span>
+            </div>
+
+            <!-- Progress Bar -->
+            <div class="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mb-5">
+              <div id="dod-progress-bar" class="h-full w-0 bg-gradient-to-r from-dbt via-bq to-pass transition-all duration-500 rounded-full"></div>
+            </div>
+
+            <!-- Celebratory 100% Banner -->
+            <div id="dod-complete-banner" class="hidden mb-4 p-3.5 rounded-2xl bg-pass/15 border border-pass/40 text-pass text-xs sm:text-sm font-semibold flex items-center gap-3">
+              <span class="text-xl">🎉</span>
+              <span>Phase 4 Complete! Your dual-warehouse dbt project is portfolio-ready and Phase 5 (Airflow CI/CD) awaits.</span>
+            </div>
+
+            <div id="dod-list" class="space-y-2.5">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Interview Talking Points Card -->
+          <div class="lg:col-span-5 flex flex-col">
+            <div class="relative rounded-3xl p-[1.5px] bg-gradient-to-br from-dbt via-bq to-pass shadow-xl flex-1 flex flex-col">
+              <div class="rounded-[22px] bg-white dark:bg-carddark p-6 flex-1 flex flex-col justify-between">
+                <div>
+                  <div class="flex items-center justify-between gap-2 mb-4">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-dbt/15 text-dbt">
+                      🎙️ Interview Talking Points
+                    </span>
+                    <span class="text-[11px] font-mono text-slate-500">~60s Elevator Pitch</span>
+                  </div>
+                  <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-3">How to Explain This Project in Interviews</h3>
+                  <blockquote id="interview-pitch" class="text-sm leading-relaxed text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slatebg/90 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 italic">
+                    "I followed an ELT pattern. A Python loader copies validated Parquet from my S3-compatible lake into a raw layer in BigQuery using load jobs. The table is partitioned by day, and each load overwrites only its own partition through a partition decorator, so backfills are idempotent and it works within the Sandbox's no-DML limits. Transformations are in dbt Core with staging, intermediate and marts layers: staging de-duplicates and adds surrogate keys, intermediate does joins and aggregations, and marts expose an hourly fact, a daily fact with rolling averages, and SCD1 and SCD2 location dimensions, the SCD2 one built with a dbt snapshot. I have 34 data tests, including generic tests, dbt_utils range and composite-key tests, a custom generic test, and singular tests such as a reconciliation between the hourly and daily facts. Source freshness alerts me if ingestion stops. The same project also runs against a local DuckDB target, which I use for development and CI."
+                  </blockquote>
+                </div>
+
+                <div class="mt-5 pt-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                  <div class="flex flex-wrap gap-1.5">
+                    <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-bq/15 text-bq">Partition Decorator</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-dbt/15 text-dbt">SCD1 + SCD2</span>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-pass/15 text-pass">34 Tests</span>
+                  </div>
+                  <button id="copy-pitch-btn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-dbt hover:bg-dbt/90 text-white shadow-glowDbt transition-all shrink-0">
+                    Copy Pitch
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Searchable & Filterable SOS Troubleshooting Knowledge Base -->
+        <div class="glass-card rounded-3xl p-6 reveal">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+            <div>
+              <h3 class="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>🆘</span> SOS Troubleshooting Knowledge Base
+              </h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">All 14 real errors from Page 47 with exact fixes. Search by error message, keyword, or tool.</p>
+            </div>
+            <div class="relative w-full md:w-80">
+              <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>
+              <input id="sos-search" type="text" placeholder="Search errors (e.g. 403, lock, dbt_utils)..." class="w-full pl-10 pr-4 py-2.5 rounded-xl text-xs bg-white dark:bg-slatebg border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:border-dbt" />
+            </div>
+          </div>
+
+          <!-- Category Pills -->
+          <div class="flex flex-wrap gap-2 mb-5" id="sos-filters">
+            <button data-cat="all" class="sos-cat-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-dbt text-white">All (14)</button>
+            <button data-cat="CLI & Setup" class="sos-cat-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">CLI &amp; Setup</button>
+            <button data-cat="dbt & Tests" class="sos-cat-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">dbt &amp; Tests</button>
+            <button data-cat="DuckDB" class="sos-cat-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">DuckDB</button>
+            <button data-cat="BigQuery" class="sos-cat-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">BigQuery</button>
+          </div>
+
+          <div id="sos-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <!-- Populated by JS -->
+          </div>
+          <div id="sos-empty" class="hidden text-center py-8 text-sm text-slate-500">
+            No troubleshooting entries match your search. Try clearing the filter.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 dark:border-slate-800 py-10 bg-white/50 dark:bg-slatebg">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-pass"></span>
+        <span><strong>Phase 4 (Weeks 13–16):</strong> Cloud Warehouse (BigQuery) &amp; dbt Core Interactive Showcase</span>
+      </div>
+      <div class="font-mono">Next: Phase 5 · Airflow Orchestration &amp; GitHub Actions CI</div>
+    </div>
+  </footer>
+
+  <!-- =======================================================================
+       APPLICATION JAVASCRIPT
+  ======================================================================= -->
+  <script>
+    /* -----------------------------------------------------------------------
+       1. UTILITIES: TOAST & SAFE CLIPBOARD COPY (IFRAME FRIENDLY)
+    ----------------------------------------------------------------------- */
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      const text = document.getElementById('toast-message');
+      text.textContent = msg;
+      toast.classList.remove('translate-y-20', 'opacity-0');
+      toast.classList.add('translate-y-0', 'opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+        toast.classList.remove('translate-y-0', 'opacity-100');
+      }, 2400);
+    }
+
+    function copyTextToClipboard(text, label = 'Copied to clipboard!') {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (ok) {
+          showToast(label);
+          return;
+        }
+      } catch (e) {
+        // Fallback below
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(label)).catch(() => showToast('Copy unavailable in this frame'));
+      }
+    }
+
+    /* -----------------------------------------------------------------------
+       2. HERO DELIVERABLES DATA & RENDERER
+    ----------------------------------------------------------------------- */
+    const DELIVERABLES = [
+      {
+        id: 'loader',
+        num: '01',
+        title: 'Idempotent Loader',
+        tag: 'load-warehouse',
+        accent: 'duck',
+        summary: 'Copies curated Parquet from MinIO into the warehouse raw layer one day at a time. Re-running a day replaces only that day (DuckDB transaction DELETE+INSERT; BigQuery $YYYYMMDD WRITE_TRUNCATE).',
+      },
+      {
+        id: 'warehouses',
+        num: '02',
+        title: 'Dual Warehouses',
+        tag: 'DuckDB + BigQuery',
+        accent: 'bq',
+        summary: 'Same dbt project targets both a free, instant local DuckDB file (for development and Phase 5 GitHub Actions CI) and Google BigQuery Sandbox (for your cloud portfolio and résumé).',
+      },
+      {
+        id: 'layers',
+        num: '03',
+        title: '3-Layer dbt Project',
+        tag: 'stg → int → marts',
+        accent: 'dbt',
+        summary: 'Follows dbt Labs conventions: staging views clean & deduplicate each source once, intermediate views enrich & aggregate, and mart tables power analytics dashboards.',
+      },
+      {
+        id: 'tests',
+        num: '04',
+        title: '34 Automated Tests',
+        tag: 'Zero Bad Data',
+        accent: 'pass',
+        summary: 'Combines built-in generic tests (unique, not_null, accepted_values, relationships), dbt_utils checks, your custom non_negative generic test, and 2 singular SQL reconciliation/sanity tests.',
+      },
+      {
+        id: 'extras',
+        num: '05',
+        title: 'Seeds, SCD2 & Docs',
+        tag: 'Full Governance',
+        accent: 'purple-400',
+        summary: 'Includes seeds/cities.csv reference lookup, snap_cities SCD Type 2 history, 36h/72h source freshness alerts, and auto-generated dbt docs with an interactive lineage graph.',
+      },
+    ];
+
+    let activeDeliverable = 'loader';
+    function renderDeliverables() {
+      const grid = document.getElementById('deliverables-grid');
+      const detail = document.getElementById('deliverable-detail');
+      grid.innerHTML = DELIVERABLES.map((d) => {
+        const isActive = d.id === activeDeliverable;
+        return `
+          <button onclick="selectDeliverable('${d.id}')" class="text-left p-3.5 rounded-2xl transition-all border ${
+            isActive
+              ? 'bg-dbt/15 border-dbt shadow-glowDbt'
+              : 'glass-card hover:border-slate-400 dark:hover:border-slate-600'
+          }">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-[11px] font-mono font-bold ${isActive ? 'text-dbt' : 'text-slate-400'}">${d.num}</span>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${d.tag}</span>
+            </div>
+            <div class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">${d.title}</div>
+          </button>
+        `;
+      }).join('');
+
+      const curr = DELIVERABLES.find((d) => d.id === activeDeliverable);
+      detail.innerHTML = `
+        <div>
+          <span class="text-xs font-mono font-bold uppercase text-dbt">${curr.num} · ${curr.title}</span>
+          <p class="mt-1 leading-relaxed">${curr.summary}</p>
+        </div>
+        <span class="shrink-0 px-3 py-1 rounded-full text-xs font-mono bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">${curr.tag}</span>
+      `;
+    }
+    function selectDeliverable(id) {
+      activeDeliverable = id;
+      renderDeliverables();
+    }
+
+    /* -----------------------------------------------------------------------
+       3. INTERACTIVE LINEAGE GRAPH (DAG) EXPLORER
+    ----------------------------------------------------------------------- */
+    const DAG_NODES = {
+      minio_lake: {
+        name: 'MinIO Lake: Curated Parquet',
+        layer: 'raw',
+        layerLabel: 'Data Lake (S3-Compatible)',
+        materialization: 'Hive-Partitioned Parquet',
+        schema: 'bucket/curated/weather_readings/',
+        grain: 'Partitioned by reading_date=YYYY-MM-DD / city=...',
+        logic: 'Validated hourly weather files produced in Phase 3. Read lazily via pyarrow.dataset with partition pruning (ds.field("reading_date").isin(dates)) so only requested day folders are opened.',
+        tests: ['Validated upstream by Pydantic models before writing to lake'],
+      },
+      load_warehouse: {
+        name: 'pipeline load-warehouse',
+        layer: 'raw',
+        layerLabel: 'Python Loader ("L" in ELT)',
+        materialization: 'CLI Sub-command (load_warehouse.py)',
+        schema: 'Dual Target: DuckDB or BigQuery',
+        grain: 'Idempotent per reading_date (120 rows/day across 5 cities)',
+        logic: 'DuckDB: registers PyArrow table zero-copy and runs atomic DELETE + INSERT transaction. BigQuery: submits free Parquet LoadJob per day targeting partition decorator table$YYYYMMDD with WRITE_TRUNCATE.',
+        tests: ['5 Pytest unit tests including FakeBigQueryClient test double'],
+      },
+      raw_weather_readings: {
+        name: 'raw.weather_readings',
+        layer: 'raw',
+        layerLabel: 'Warehouse Raw Source',
+        materialization: 'Source Table (Partitioned by DAY)',
+        schema: 'raw',
+        grain: 'One row per city per hour (UTC), as stored in curated lake',
+        logic: 'Declared in models/staging/_sources.yml and referenced via {{ source("raw", "weather_readings") }}. BigQuery table explicitly partitioned on reading_date with explicit 10-column schema.',
+        tests: ['source freshness (loaded_at_field: ingested_at — warn: 36h, error: 72h)', 'not_null(city)', 'not_null(reading_time)'],
+      },
+      seed_cities: {
+        name: 'seeds/cities.csv',
+        layer: 'raw',
+        layerLabel: 'Reference Seed',
+        materialization: 'Seed (CSV → Table)',
+        schema: 'analytics_seeds',
+        grain: 'One row per tracked city (Manila, Cebu, Davao, Singapore, Tokyo)',
+        logic: 'Small, version-controlled reference table loaded via dbt seed. Columns: city, country, region, latitude, longitude, timezone, climate_zone.',
+        tests: ['Loaded cleanly via dbt seed; downstream tested in stg_seeds_cities'],
+      },
+      snap_cities: {
+        name: 'snapshot: snap_cities',
+        layer: 'intermediate',
+        layerLabel: 'dbt Snapshot (SCD Type 2)',
+        materialization: 'Snapshot Table',
+        schema: 'snapshots',
+        grain: 'One row per city per historical attribute version',
+        logic: 'Uses unique_key: city and strategy: check across 6 attribute columns. Automatically tracks dbt_valid_from, dbt_valid_to, dbt_scd_id, and dbt_updated_at whenever any city attribute changes.',
+        tests: ['Verified via 3-run Manila → NCR → Metro Manila experiment'],
+      },
+      dim_locations_history: {
+        name: 'dim_locations_history',
+        layer: 'marts',
+        layerLabel: 'Mart Dimension (SCD Type 2)',
+        materialization: 'Table',
+        schema: 'analytics_marts',
+        grain: 'One row per city per historical version (city + valid_from)',
+        logic: 'Exposes snap_cities with surrogate key location_version_key = hash(city, dbt_valid_from), clean valid_from/valid_to aliases, and boolean is_current = (dbt_valid_to is null).',
+        tests: ['unique(location_version_key)', 'not_null(location_version_key)', 'dbt_utils.unique_combination_of_columns([city, valid_from])'],
+      },
+      stg_weather_readings: {
+        name: 'stg_weather_readings',
+        layer: 'staging',
+        layerLabel: 'Staging Model',
+        materialization: 'View',
+        schema: 'analytics_staging',
+        grain: 'One deduplicated row per city per hour (reading_id)',
+        logic: 'CTE chain (source → ranked → renamed). Uses row_number() over (partition by city, reading_time order by ingested_at desc) = 1 to defend against duplicates, renames reading_time → reading_at_utc, and creates surrogate key reading_id.',
+        tests: ['unique & not_null(reading_id)', 'not_null & relationships(city → stg_seeds_cities)', 'not_null(reading_at_utc)', 'dbt_utils.accepted_range(humidity_pct: 0..100)', 'custom non_negative(precipitation_mm, wind_speed_kmh)'],
+      },
+      stg_seeds_cities: {
+        name: 'stg_seeds_cities',
+        layer: 'staging',
+        layerLabel: 'Staging Model',
+        materialization: 'View',
+        schema: 'analytics_staging',
+        grain: 'One row per city',
+        logic: 'Reads {{ ref("cities") }} and casts latitude & longitude with cross-database macro {{ dbt.type_float() }} (compiles to DOUBLE in DuckDB and FLOAT64 in BigQuery).',
+        tests: ['unique(city)', 'not_null(city)', 'accepted_values(climate_zone: ["tropical", "temperate"])'],
+      },
+      int_weather_readings_enriched: {
+        name: 'int_weather_readings_enriched',
+        layer: 'intermediate',
+        layerLabel: 'Intermediate Model',
+        materialization: 'View',
+        schema: 'analytics_intermediate',
+        grain: 'One enriched row per city per hour',
+        logic: 'Inner joins stg_weather_readings with stg_seeds_cities. Computes binary flag is_rainy_hour (1/0) and 5-tier temperature_band (unknown, hot ≥32°C, warm ≥24°C, mild ≥15°C, cold) handling NULL first.',
+        tests: ['Protected by upstream staging tests & downstream fact tests'],
+      },
+      int_weather_daily_city: {
+        name: 'int_weather_daily_city',
+        layer: 'intermediate',
+        layerLabel: 'Intermediate Model',
+        materialization: 'View',
+        schema: 'analytics_intermediate',
+        grain: 'One row per city per day',
+        logic: 'Aggregates hourly readings by city & reading_date: count(*), count(temperature_c), min/max/avg temp, avg humidity, sum(precipitation_mm), sum(is_rainy_hour), and max wind speed.',
+        tests: ['Reconciled against fct_hourly_weather via singular rain test'],
+      },
+      dim_locations: {
+        name: 'dim_locations',
+        layer: 'marts',
+        layerLabel: 'Mart Dimension (SCD Type 1)',
+        materialization: 'Table',
+        schema: 'analytics_marts',
+        grain: 'One row per city (current attributes)',
+        logic: 'Generates surrogate primary key location_key = dbt_utils.generate_surrogate_key(["city"]) from stg_seeds_cities. Used for simple BI joins when historical attribute versions are not needed.',
+        tests: ['unique & not_null(location_key)', 'unique & not_null(city)', 'accepted_values(country: ["Philippines", "Singapore", "Japan"])'],
+      },
+      fct_hourly_weather: {
+        name: 'fct_hourly_weather',
+        layer: 'marts',
+        layerLabel: 'Mart Fact Table',
+        materialization: 'Table',
+        schema: 'analytics_marts',
+        grain: 'One row per city per hour (UTC)',
+        logic: 'Classic Kimball fact table combining keys (reading_id, location_key) with hourly weather measures and derived categories (is_rainy_hour, temperature_band).',
+        tests: ['unique & not_null(reading_id)', 'not_null & relationships(location_key → dim_locations)', 'accepted_values(temperature_band)', 'Singular: assert_temperature_within_physical_limits (-90°C..+60°C)'],
+      },
+      fct_daily_weather: {
+        name: 'fct_daily_weather',
+        layer: 'marts',
+        layerLabel: 'Mart Fact Table (Analytics)',
+        materialization: 'Table',
+        schema: 'analytics_marts',
+        grain: 'One row per city per day (UTC) with trend window columns',
+        logic: 'Adds daily_weather_id, temp_range_c, 7-day moving average avg_temp_c_7d (ROWS BETWEEN 6 PRECEDING AND CURRENT ROW), and day-over-day delta avg_temp_change_vs_prev_day via LAG().',
+        tests: ['unique & not_null(daily_weather_id)', 'unique_combination_of_columns([city, reading_date])', 'relationships(location_key → dim_locations)', 'accepted_range(readings_count: 1..24, rainy_hours: 0..24)', 'Singular: assert_daily_rain_matches_hourly (≤0.05mm)'],
+      },
+    };
+
+    const DAG_EDGES = [
+      ['minio_lake', 'load_warehouse'],
+      ['load_warehouse', 'raw_weather_readings'],
+      ['raw_weather_readings', 'stg_weather_readings'],
+      ['seed_cities', 'stg_seeds_cities'],
+      ['seed_cities', 'snap_cities'],
+      ['snap_cities', 'dim_locations_history'],
+      ['stg_weather_readings', 'int_weather_readings_enriched'],
+      ['stg_seeds_cities', 'int_weather_readings_enriched'],
+      ['stg_seeds_cities', 'dim_locations'],
+      ['int_weather_readings_enriched', 'int_weather_daily_city'],
+      ['int_weather_readings_enriched', 'fct_hourly_weather'],
+      ['dim_locations', 'fct_hourly_weather'],
+      ['int_weather_daily_city', 'fct_daily_weather'],
+      ['dim_locations', 'fct_daily_weather'],
+    ];
+
+    let selectedDagNode = 'fct_daily_weather';
+    let activeDagLayer = 'all';
+
+    function getConnectedSet(startId) {
+      const upstream = new Set();
+      const downstream = new Set();
+      const upEdges = new Set();
+      const downEdges = new Set();
+
+      // BFS Upstream
+      const qUp = [startId];
+      while (qUp.length) {
+        const curr = qUp.shift();
+        DAG_EDGES.forEach(([u, v], idx) => {
+          if (v === curr && !upstream.has(u)) {
+            upstream.add(u);
+            upEdges.add(idx);
+            qUp.push(u);
+          } else if (v === curr) {
+            upEdges.add(idx);
+          }
+        });
+      }
+
+      // BFS Downstream
+      const qDown = [startId];
+      while (qDown.length) {
+        const curr = qDown.shift();
+        DAG_EDGES.forEach(([u, v], idx) => {
+          if (u === curr && !downstream.has(v)) {
+            downstream.add(v);
+            downEdges.add(idx);
+            qDown.push(v);
+          } else if (u === curr) {
+            downEdges.add(idx);
+          }
+        });
+      }
+
+      return { upstream, downstream, upEdges, downEdges };
+    }
+
+    function drawDagEdges() {
+      const board = document.getElementById('dag-board');
+      const svg = document.getElementById('dag-svg');
+      if (!board || !svg) return;
+
+      const boardRect = board.getBoundingClientRect();
+      const isDark = document.documentElement.classList.contains('dark');
+      const baseStroke = isDark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(100, 116, 139, 0.32)';
+
+      let activeEdgeSet = null;
+      if (selectedDagNode) {
+        const conn = getConnectedSet(selectedDagNode);
+        activeEdgeSet = new Set([...conn.upEdges, ...conn.downEdges]);
+      }
+
+      let pathsHtml = `
+        <defs>
+          <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="${baseStroke}" />
+          </marker>
+          <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#FF694B" />
+          </marker>
+        </defs>
+      `;
+
+      DAG_EDGES.forEach(([fromId, toId], idx) => {
+        const fromEl = document.getElementById('node-' + fromId);
+        const toEl = document.getElementById('node-' + toId);
+        if (!fromEl || !toEl) return;
+
+        const r1 = fromEl.getBoundingClientRect();
+        const r2 = toEl.getBoundingClientRect();
+
+        const x1 = r1.right - boardRect.left;
+        const y1 = r1.top + r1.height / 2 - boardRect.top;
+        const x2 = r2.left - boardRect.left;
+        const y2 = r2.top + r2.height / 2 - boardRect.top;
+
+        // Smooth cubic bezier curve
+        const dx = Math.max(Math.abs(x2 - x1) * 0.55, 36);
+        const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+
+        const isHighlighted = activeEdgeSet ? activeEdgeSet.has(idx) : false;
+        const opacity = activeEdgeSet ? (isHighlighted ? 1 : 0.18) : 0.85;
+        const stroke = isHighlighted ? '#FF694B' : baseStroke;
+        const marker = isHighlighted ? 'url(#arrow-active)' : 'url(#arrow-muted)';
+
+        pathsHtml += `<path d="${d}" class="dag-edge ${isHighlighted ? 'dag-edge-active' : ''}" stroke="${stroke}" opacity="${opacity}" marker-end="${marker}" />`;
+      });
+
+      svg.innerHTML = pathsHtml;
+    }
+
+    function updateDagVisuals() {
+      const conn = selectedDagNode ? getConnectedSet(selectedDagNode) : null;
+      const connectedNodes = conn ? new Set([selectedDagNode, ...conn.upstream, ...conn.downstream]) : null;
+
+      Object.keys(DAG_NODES).forEach((id) => {
+        const el = document.getElementById('node-' + id);
+        if (!el) return;
+        const node = DAG_NODES[id];
+
+        el.classList.remove('dimmed', 'selected', 'ring-2', 'ring-dbt', 'shadow-glowDbt');
+
+        const matchesLayer = activeDagLayer === 'all' || node.layer === activeDagLayer;
+        const matchesLineage = !connectedNodes || connectedNodes.has(id);
+
+        if (!matchesLayer || !matchesLineage) {
+          el.classList.add('dimmed');
+        }
+        if (id === selectedDagNode) {
+          el.classList.add('selected', 'ring-2', 'ring-dbt', 'shadow-glowDbt');
+        }
+      });
+
+      drawDagEdges();
+      renderDagInspector();
+    }
+
+    function renderDagInspector() {
+      const panel = document.getElementById('dag-inspector');
+      if (!selectedDagNode || !DAG_NODES[selectedDagNode]) {
+        panel.innerHTML = `<div class="text-sm text-slate-500">Click any node in the lineage graph above to inspect its metadata, SQL logic, and attached tests.</div>`;
+        return;
+      }
+
+      const node = DAG_NODES[selectedDagNode];
+      const directUp = DAG_EDGES.filter(([, v]) => v === selectedDagNode).map(([u]) => u);
+      const directDown = DAG_EDGES.filter(([u]) => u === selectedDagNode).map(([, v]) => v);
+
+      panel.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7">
+            <div class="flex flex-wrap items-center gap-2 mb-2">
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-dbt/15 text-dbt">${node.layerLabel}</span>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-bq/15 text-bq">${node.materialization}</span>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">schema: ${node.schema}</span>
+            </div>
+            <h3 class="text-xl sm:text-2xl font-mono font-bold text-slate-900 dark:text-white">${node.name}</h3>
+            <p class="text-xs font-mono text-pass mt-1">Grain: ${node.grain}</p>
+            <p class="text-sm text-slate-600 dark:text-slate-300 mt-3 leading-relaxed">${node.logic}</p>
+
+            <!-- Direct Upstream & Downstream Clickable Pills -->
+            <div class="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-6 text-xs">
+              <div>
+                <span class="block text-[10px] font-mono uppercase text-slate-400 mb-1.5">Direct Upstream (${directUp.length})</span>
+                <div class="flex flex-wrap gap-1.5">
+                  ${directUp.length ? directUp.map((id) => `<button onclick="selectDagNode('${id}')" class="px-2 py-1 rounded-lg font-mono bg-slate-200/80 dark:bg-slate-800 hover:bg-dbt hover:text-white transition-colors">← ${DAG_NODES[id].name.split(':')[0]}</button>`).join('') : '<span class="text-slate-500 font-mono">Origin source</span>'}
+                </div>
+              </div>
+              <div>
+                <span class="block text-[10px] font-mono uppercase text-slate-400 mb-1.5">Direct Downstream (${directDown.length})</span>
+                <div class="flex flex-wrap gap-1.5">
+                  ${directDown.length ? directDown.map((id) => `<button onclick="selectDagNode('${id}')" class="px-2 py-1 rounded-lg font-mono bg-slate-200/80 dark:bg-slate-800 hover:bg-bq hover:text-slate-950 transition-colors">${DAG_NODES[id].name.split(':')[0]} →</button>`).join('') : '<span class="text-pass font-mono">Terminal Mart (BI Ready)</span>'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 rounded-2xl bg-slate-100/80 dark:bg-slatebg/90 border border-slate-200 dark:border-slate-800 p-4">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">Attached Data Tests &amp; Quality</span>
+              <span class="text-[11px] font-mono text-pass font-bold">● VERIFIED</span>
+            </div>
+            <ul class="space-y-2 text-xs font-mono text-slate-700 dark:text-slate-300">
+              ${node.tests.map((t) => `<li class="flex items-start gap-2"><span class="text-pass mt-0.5">✓</span><span>${t}</span></li>`).join('')}
+            </ul>
+          </div>
+        </div>
+      `;
+    }
+
+    function selectDagNode(id) {
+      selectedDagNode = id;
+      updateDagVisuals();
+    }
+
+    /* -----------------------------------------------------------------------
+       4. CHART.JS VISUALIZATIONS (THEME AWARE)
+    ----------------------------------------------------------------------- */
+    let doughnutChart = null;
+    let barChart = null;
+
+    function buildCharts() {
+      const isDark = document.documentElement.classList.contains('dark');
+      const textColor = isDark ? '#CBD5E1' : '#334155';
+      const gridColor = isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(100, 116, 139, 0.16)';
+
+      if (doughnutChart) doughnutChart.destroy();
+      if (barChart) barChart.destroy();
+
+      // Chart 1: Doughnut — 44 Build Nodes
+      const ctx1 = document.getElementById('buildCompositionChart').getContext('2d');
+      doughnutChart = new Chart(ctx1, {
+        type: 'doughnut',
+        data: {
+          labels: ['Data Tests (34)', 'View Models (4)', 'Table Models (4)', 'Seed (1)', 'Snapshot (1)'],
+          datasets: [{
+            data: [34, 4, 4, 1, 1],
+            backgroundColor: ['#10B981', '#38BDF8', '#FF694B', '#FBBF24', '#A855F7'],
+            borderColor: isDark ? '#111827' : '#FFFFFF',
+            borderWidth: 3,
+            hoverOffset: 8,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '64%',
+          plugins: {
+            legend: {
+              position: 'right',
+              labels: { color: textColor, font: { family: 'Inter', size: 11 }, padding: 14, usePointStyle: true },
+            },
+            tooltip: {
+              backgroundColor: '#0F172A',
+              titleColor: '#F8FAFC',
+              bodyColor: '#CBD5E1',
+              padding: 10,
+              cornerRadius: 10,
+              callbacks: {
+                label: (ctx) => ` ${ctx.label}: ${((ctx.raw / 44) * 100).toFixed(1)}% of build`,
+              },
+            },
+          },
+        },
+      });
+
+      // Chart 2: Bar — Data Quality Dimensions
+      const ctx2 = document.getElementById('qualityDimensionsChart').getContext('2d');
+      const dimensionDetails = [
+        'unique + unique_combination_of_columns (grain proof)',
+        'not_null across sources, staging & mart primary/foreign keys',
+        'accepted_values, accepted_range, non_negative & temp (-90°C..+60°C)',
+        'relationships (FK integrity) + daily vs hourly rain (≤0.05mm)',
+        'dbt source freshness on ingested_at (warn: 36h, error: 72h)',
+      ];
+      barChart = new Chart(ctx2, {
+        type: 'bar',
+        data: {
+          labels: ['Uniqueness', 'Completeness', 'Validity', 'Consistency', 'Timeliness'],
+          datasets: [{
+            label: 'Active Checks',
+            data: [9, 11, 10, 4, 1],
+            backgroundColor: ['#FF694B', '#38BDF8', '#FBBF24', '#10B981', '#A855F7'],
+            borderRadius: 8,
+            maxBarThickness: 42,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#0F172A',
+              titleColor: '#F8FAFC',
+              bodyColor: '#CBD5E1',
+              padding: 12,
+              cornerRadius: 10,
+              callbacks: {
+                afterLabel: (ctx) => '→ ' + dimensionDetails[ctx.dataIndex],
+              },
+            },
+          },
+          scales: {
+            x: {
+              ticks: { color: textColor, font: { family: 'Inter', size: 11, weight: '600' } },
+              grid: { display: false },
+            },
+            y: {
+              beginAtZero: true,
+              suggestedMax: 12,
+              ticks: { color: textColor, stepSize: 2, font: { family: 'JetBrains Mono', size: 11 } },
+              grid: { color: gridColor },
+            },
+          },
+        },
+      });
+    }
+
+    /* -----------------------------------------------------------------------
+       5. WAREHOUSE COMPARISON SWITCHER
+    ----------------------------------------------------------------------- */
+    function selectWarehouseTab(mode) {
+      document.querySelectorAll('.wh-btn').forEach((btn) => {
+        const active = btn.dataset.wh === mode;
+        btn.className = `wh-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+          active ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-300'
+        }`;
+      });
+
+      const duck = document.getElementById('wh-card-duckdb');
+      const bq = document.getElementById('wh-card-bigquery');
+      const snow = document.getElementById('wh-card-snowflake');
+      const mini = document.getElementById('snowflake-mini-banner');
+
+      duck.classList.remove('hidden', 'lg:col-span-2');
+      bq.classList.remove('hidden', 'lg:col-span-2');
+      snow.classList.add('hidden');
+      mini.classList.remove('hidden');
+
+      if (mode === 'duckdb') {
+        bq.classList.add('hidden');
+        duck.classList.add('lg:col-span-2');
+      } else if (mode === 'bigquery') {
+        duck.classList.add('hidden');
+        bq.classList.add('lg:col-span-2');
+      } else if (mode === 'snowflake') {
+        duck.classList.add('hidden');
+        bq.classList.add('hidden');
+        mini.classList.add('hidden');
+        snow.classList.remove('hidden');
+      }
+    }
+
+    /* -----------------------------------------------------------------------
+       6. 4-WEEK CURRICULUM & CONCEPT CARDS
+    ----------------------------------------------------------------------- */
+    const CURRICULUM = {
+      13: {
+        color: 'bq',
+        title: 'Week 13: Cloud Data Warehouses',
+        build: 'Build Steps 1–2: Install dbt + google-cloud-bigquery, write load_warehouse.py, and idempotently load local DuckDB.',
+        concepts: [
+          { title: 'Separation of Storage & Compute', body: 'Data sits in cheap object storage; compute clusters are rented only while a query executes. This enables massive elastic scaling.' },
+          { title: 'Columnar Storage (Again!)', body: 'Just like Parquet: selecting 2 columns out of 50 only reads those 2 columns. In BigQuery, reading fewer columns directly lowers your bill.' },
+          { title: 'BigQuery Hierarchy', body: 'project → dataset → table (Project = container, Dataset = schema/folder). Equivalent in Snowflake: account → database → schema → table.' },
+          { title: 'Pricing by Bytes Scanned', body: 'On-demand BigQuery bills per TB read (first 1 TB/month free). Avoid SELECT *; pick columns and filter on partition columns.' },
+          { title: 'Partitioning & Clustering', body: 'Partitioning splits tables by day (reading_date) to skip old days; clustering sorts data within partitions (e.g., by city) so filters scan less.' },
+          { title: 'Load Jobs vs Streaming vs DML', body: 'Bulk Parquet load jobs are free and fast. DML (INSERT/UPDATE/MERGE) scans bytes and is disabled in the BigQuery Sandbox.' },
+          { title: 'IAM, Service Accounts & ADC', body: 'IAM controls permissions. Application Default Credentials (ADC) via gcloud login provide zero-secret auth for local Python & dbt.' },
+          { title: 'ELT vs ETL', body: 'Modern data stacks Extract and Load raw data into the warehouse first, then Transform it inside the warehouse using SQL (dbt).' },
+        ],
+      },
+      14: {
+        color: 'dbt',
+        title: 'Week 14: dbt Fundamentals',
+        build: 'Build Steps 3–8: Complete dbt Fundamentals first, then build dbt_project.yml, sources, seed, staging, intermediate & marts.',
+        concepts: [
+          { title: 'dbt_project.yml', body: 'Central project configuration: model paths, layer-level materializations (+materialized: view/table), and custom schemas (+schema).' },
+          { title: 'profiles.yml & Targets', body: 'Defines warehouse connections (local DuckDB vs bigquery) using env_var(). Targets let one codebase run across dev, prod, local, and cloud.' },
+          { title: 'Model = One .sql SELECT', body: 'You write a pure SELECT statement; dbt wraps it in CREATE VIEW / CREATE OR REPLACE TABLE automatically.' },
+          { title: '{{ ref() }} & {{ source() }}', body: 'Core dependency macros. dbt reads them to assemble the DAG and execute models in exact topological order.' },
+          { title: 'Materializations', body: 'view (free to build, recomputed on read), table (persisted results for fast BI reads), incremental (append/merge new rows), ephemeral (CTE).' },
+          { title: 'Jinja Templating & Macros', body: '{{ expressions }}, {% logic %}, and reusable macros like {{ dbt.type_float() }} let one SQL model work across multiple warehouses.' },
+          { title: 'Layers: Staging → Intermediate → Marts', body: 'Clean/deduplicate each source once in staging, join & calculate in intermediate, and publish business-ready facts/dims in marts.' },
+          { title: 'Packages (dbt_utils)', body: 'Declared in packages.yml and installed with dbt deps. Supplies accepted_range, unique_combination_of_columns, and generate_surrogate_key.' },
+          { title: 'dbt build & Node Selectors', body: 'dbt build runs seed + run + snapshot + test in DAG order, halting downstream if a test fails. Use --select model+, +model, or --exclude.' },
+        ],
+      },
+      15: {
+        color: 'pass',
+        title: 'Week 15: Data Quality & Testing',
+        build: 'Build Steps 9–10: Attach generic, dbt_utils, custom generic & singular tests—then deliberately break them to verify.',
+        concepts: [
+          { title: '4 Built-in Generic Tests', body: 'unique (uniqueness), not_null (completeness), accepted_values (validity), and relationships (referential integrity / warehouse FK).' },
+          { title: 'Package Tests (dbt_utils)', body: 'Ready-made assertions including accepted_range (humidity 0–100, readings 1–24) and unique_combination_of_columns (composite grain).' },
+          { title: 'Custom Generic Tests', body: 'Reusable Jinja tests under tests/generic/*.sql (e.g., non_negative checking column < 0) attachable to any column in YAML.' },
+          { title: 'Singular Tests (tests/*.sql)', body: 'One-off SQL queries returning bad rows (0 rows = PASS): Earth temp sanity (-90°C..+60°C) and daily vs hourly rain reconciliation (≤0.05mm).' },
+          { title: 'Test Severity (warn vs error)', body: 'Default error halts downstream builds; config: {severity: warn} alerts engineers while allowing pipelines to complete.' },
+          { title: 'Source Freshness', body: 'Checks MAX(ingested_at) against warn_after: 36h and error_after: 72h to catch silent upstream pipeline failures immediately.' },
+          { title: 'Grain & Surrogate Keys', body: 'Prove every model’s grain with unique + not_null on deterministic hashes from dbt_utils.generate_surrogate_key([...]).' },
+          { title: '5 Data Quality Dimensions', body: 'Interview vocabulary: Completeness, Uniqueness, Validity, Consistency, and Timeliness—all systematically verified in this project.' },
+        ],
+      },
+      16: {
+        color: 'purple-400',
+        title: 'Week 16: Snapshots, Seeds, Docs & Cloud',
+        build: 'Build Steps 11–15: SCD2 snapshot, dbt docs lineage graph, BigQuery Sandbox deploy, Pytest FakeBigQueryClient, README & push.',
+        concepts: [
+          { title: 'Seeds (seeds/cities.csv)', body: 'Small, static reference CSVs committed to Git and materialized as tables via dbt seed. Never use seeds for large transactional feeds.' },
+          { title: 'Snapshots (SCD Type 2)', body: 'Built-in slowly changing dimensions (strategy: check or timestamp) that maintain dbt_valid_from and dbt_valid_to automatically.' },
+          { title: 'Auto-Generated Docs & DAG', body: 'dbt docs generate && dbt docs serve --port 8081 launches an interactive catalog of descriptions, columns, tests, and lineage graph.' },
+          { title: 'Incremental Models (Concept)', body: 'At high scale, process only new rows since the last run instead of rebuilding full historical tables.' },
+          { title: 'Contracts & Unit Tests (dbt 1.8+)', body: 'Model contracts enforce strict column data types; unit tests validate complex SQL logic using mocked input rows.' },
+          { title: 'Environments: dev vs prod', body: 'Developers build safely inside isolated local/dev datasets while production runs scheduled builds.' },
+          { title: 'Cost Guardrails', body: 'Set GCP billing budget alerts ($1), enforce partition filters, and add maximum_bytes_billed: 1000000000 (1 GB cap) in profiles.yml.' },
+        ],
+      },
+    };
+
+    function renderWeek(weekNum) {
+      const data = CURRICULUM[weekNum];
+      document.querySelectorAll('.week-tab').forEach((btn) => {
+        const active = Number(btn.dataset.week) === Number(weekNum);
+        btn.classList.remove('border-bq', 'bg-bq/10', 'border-dbt', 'bg-dbt/10', 'border-pass', 'bg-pass/10', 'border-purple-400', 'bg-purple-400/10', 'border-transparent', 'glass-card');
+        if (active) {
+          btn.classList.add(`border-${data.color}`, `bg-${data.color}/10`);
+        } else {
+          btn.classList.add('border-transparent', 'glass-card');
+        }
+      });
+
+      document.getElementById('week-banner').innerHTML = `
+        <div class="flex items-center gap-3">
+          <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-${data.color}/15 text-${data.color}">WEEK ${weekNum}</span>
+          <span class="text-sm font-semibold text-slate-900 dark:text-white">${data.build}</span>
+        </div>
+        <span class="text-xs font-mono text-slate-500 shrink-0">${data.concepts.length} Key Concepts</span>
+      `;
+
+      document.getElementById('concept-cards-grid').innerHTML = data.concepts.map((c, idx) => `
+        <div class="glass-card rounded-2xl p-5 hover:border-${data.color}/60 transition-all hover:-translate-y-0.5">
+          <div class="flex items-center justify-between mb-2">
+            <h4 class="font-bold text-sm text-slate-900 dark:text-white">${c.title}</h4>
+            <span class="text-[10px] font-mono text-slate-400">#${idx + 1}</span>
+          </div>
+          <p class="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed">${c.body}</p>
+        </div>
+      `).join('');
+    }
+
+    /* -----------------------------------------------------------------------
+       7. SCD TYPE 2 TIME-TRAVEL SIMULATOR (STEP 10)
+    ----------------------------------------------------------------------- */
+    const SCD_STATES = {
+      1: {
+        badge: '1 Version Stored',
+        cli: `$ dbt build\n# Initial run: seeds/cities.csv has Manila -> Metro Manila\n# PASS=44 · snap_cities records initial baseline version`,
+        scd1: [{ city: 'Manila', country: 'Philippines', region: 'Metro Manila', state: 'new' }],
+        scd2: [
+          { city: 'Manila', region: 'Metro Manila', from: '2026-11-11 22:43:05', to: 'NULL', current: true, state: 'new' },
+        ],
+        narrative: 'Run 1 establishes the initial baseline: both dim_locations (SCD1) and dim_locations_history (SCD2) hold 1 row for Manila with region = "Metro Manila" and is_current = True.',
+      },
+      2: {
+        badge: '2 Versions Stored',
+        cli: `$ sed -i 's/Manila,Philippines,Metro Manila/Manila,Philippines,NCR/' seeds/cities.csv\n$ dbt build --select cities snap_cities+\n# snap_cities detects region change via strategy: check`,
+        scd1: [{ city: 'Manila', country: 'Philippines', region: 'NCR', state: 'new' }],
+        scd2: [
+          { city: 'Manila', region: 'Metro Manila', from: '2026-11-11 22:43:05', to: '2026-11-11 22:44:12', current: false, state: 'closed' },
+          { city: 'Manila', region: 'NCR', from: '2026-11-11 22:44:12', to: 'NULL', current: true, state: 'new' },
+        ],
+        narrative: 'Run 2 detects the region change! dim_locations (SCD1) simply overwrites Metro Manila → NCR. Meanwhile, dim_locations_history (SCD2) closes row 1 by populating valid_to (is_current = False) and inserts a brand-new active row for NCR.',
+      },
+      3: {
+        badge: '3 Versions Stored',
+        cli: `$ sed -i 's/Manila,Philippines,NCR/Manila,Philippines,Metro Manila/' seeds/cities.csv\n$ dbt build --select cities snap_cities+\n# Reverted to Metro Manila — full 3-version audit trail preserved!`,
+        scd1: [{ city: 'Manila', country: 'Philippines', region: 'Metro Manila', state: 'new' }],
+        scd2: [
+          { city: 'Manila', region: 'Metro Manila', from: '2026-11-11 22:43:05', to: '2026-11-11 22:44:12', current: false, state: '' },
+          { city: 'Manila', region: 'NCR', from: '2026-11-11 22:44:12', to: '2026-11-11 22:45:30', current: false, state: 'closed' },
+          { city: 'Manila', region: 'Metro Manila', from: '2026-11-11 22:45:30', to: 'NULL', current: true, state: 'new' },
+        ],
+        narrative: 'Run 3 reverts the CSV back to Metro Manila. SCD1 looks identical to Run 1 as if NCR never happened—while SCD2 preserves all 3 versions chronologically so you can always answer "what was true at that point in time?".',
+      },
+    };
+
+    function setScdRun(runNum) {
+      const state = SCD_STATES[runNum];
+      [1, 2, 3].forEach((n) => {
+        const btn = document.getElementById('scd-btn-' + n);
+        if (n === runNum) {
+          btn.className = 'scd-run-btn px-4 py-2.5 rounded-xl text-xs font-bold bg-purple-500 text-white shadow-lg transition-all';
+        } else {
+          btn.className = 'scd-run-btn px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-purple-500/20 transition-all';
+        }
+      });
+
+      document.getElementById('scd-version-badge').textContent = state.badge;
+      document.getElementById('scd-cli-output').textContent = state.cli;
+      document.getElementById('scd-narrative').textContent = state.narrative;
+
+      document.getElementById('scd1-tbody').innerHTML = state.scd1.map((r) => `
+        <tr class="flash-new">
+          <td class="py-2.5 pr-3 font-bold text-slate-900 dark:text-white">${r.city}</td>
+          <td class="py-2.5 pr-3 text-slate-500">${r.country}</td>
+          <td class="py-2.5 font-bold text-bq">${r.region}</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('scd2-tbody').innerHTML = state.scd2.map((r) => `
+        <tr class="${r.state === 'new' ? 'flash-new' : r.state === 'closed' ? 'flash-closed' : ''}">
+          <td class="py-2.5 pr-3 font-bold text-slate-900 dark:text-white">${r.city}</td>
+          <td class="py-2.5 pr-3 ${r.current ? 'font-bold text-pass' : 'text-slate-500'}">${r.region}</td>
+          <td class="py-2.5 pr-3 text-slate-500">${r.from}</td>
+          <td class="py-2.5 pr-3 ${r.to === 'NULL' ? 'text-slate-400 italic' : 'text-duck'}">${r.to}</td>
+          <td class="py-2.5">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              r.current ? 'bg-pass/15 text-pass' : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+            }">${r.current ? 'True' : 'False'}</span>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    /* -----------------------------------------------------------------------
+       8. 15-STEP BUILD ROADMAP & CODE EXPLORER
+    ----------------------------------------------------------------------- */
+    const MILESTONES = [
+      {
+        title: 'Milestone 1 · Steps 1–2: Install dbt & Idempotent Loader',
+        badge: 'Week 13',
+        codeKey: 'load_warehouse.py',
+        items: [
+          '<strong>Step 1:</strong> Install <code class="font-mono text-dbt">uv add google-cloud-bigquery</code> and isolated dbt group <code class="font-mono text-dbt">uv add --group dbt "dbt-core>=1.10,<2" dbt-duckdb dbt-bigquery</code>. Add bash alias and ignore <code class="font-mono">target/</code>, <code class="font-mono">dbt_packages/</code>, <code class="font-mono">logs/</code>.',
+          '<strong>Step 2:</strong> Add Pydantic <code class="font-mono">warehouse_target: Literal["duckdb", "bigquery"]</code> to <code class="font-mono">settings.py</code> and build <code class="font-mono">load_warehouse.py</code> with PyArrow partition pruning, DuckDB zero-copy Arrow registration, and BigQuery <code class="font-mono">$YYYYMMDD</code> partition decorator.',
+          '<strong>Checkpoint:</strong> Running <code class="font-mono">load-warehouse</code> twice for 3 days logs <code class="font-mono text-pass">360 rows (360 in raw table)</code> both times—proving idempotency.',
+        ],
+      },
+      {
+        title: 'Milestone 2 · Steps 3–5: Skeleton, Sources & Seed',
+        badge: 'Week 14',
+        codeKey: 'dbt_project.yml',
+        items: [
+          '<strong>Step 3:</strong> Create clean folder hierarchy (<code class="font-mono">staging/intermediate/marts</code>, <code class="font-mono">seeds</code>, <code class="font-mono">snapshots</code>, <code class="font-mono">tests/generic</code>), <code class="font-mono">dbt_project.yml</code>, zero-secret <code class="font-mono">profiles.yml</code>, and <code class="font-mono">packages.yml</code> (<code class="font-mono">dbt_utils</code>). Run <code class="font-mono">dbt deps && dbt debug</code>.',
+          '<strong>Step 4:</strong> Declare <code class="font-mono">raw.weather_readings</code> in <code class="font-mono">_sources.yml</code> with freshness (<code class="font-mono">warn_after: 36h</code>, <code class="font-mono">error_after: 72h</code>) on <code class="font-mono">ingested_at</code>. Verify <code class="font-mono text-pass">dbt source freshness</code>.',
+          '<strong>Step 5:</strong> Create <code class="font-mono">seeds/cities.csv</code> (Manila, Cebu, Davao, Singapore, Tokyo + <code class="font-mono">climate_zone</code>) and load via <code class="font-mono">dbt seed</code>.',
+        ],
+      },
+      {
+        title: 'Milestone 3 · Steps 6–8: Staging, Intermediate & Marts',
+        badge: 'Week 14',
+        codeKey: 'stg_weather_readings.sql',
+        items: [
+          '<strong>Step 6 (Staging):</strong> <code class="font-mono">stg_weather_readings.sql</code> deduplicates via <code class="font-mono">row_number()</code> and creates <code class="font-mono">reading_id</code> hash; <code class="font-mono">stg_seeds_cities.sql</code> uses <code class="font-mono">dbt.type_float()</code> for DuckDB/BigQuery portability.',
+          '<strong>Step 7 (Staging Tests):</strong> Write custom generic test <code class="font-mono">tests/generic/non_negative.sql</code> and attach all 4 built-in generic tests + <code class="font-mono">dbt_utils.accepted_range</code> in <code class="font-mono">_staging.yml</code>.',
+          '<strong>Step 8 (Intermediate & Marts):</strong> Build <code class="font-mono">int_weather_readings_enriched</code> (<code class="font-mono">is_rainy_hour</code>, <code class="font-mono">temperature_band</code>), <code class="font-mono">int_weather_daily_city</code>, <code class="font-mono">dim_locations</code>, <code class="font-mono">fct_hourly_weather</code>, and <code class="font-mono">fct_daily_weather</code> (7-day rolling avg + <code class="font-mono">LAG</code>).',
+        ],
+      },
+      {
+        title: 'Milestone 4 · Steps 9–10: Mart Tests, Singular Tests & SCD2',
+        badge: 'Weeks 15–16',
+        codeKey: 'assert_daily_rain_matches_hourly.sql',
+        items: [
+          '<strong>Step 9:</strong> Document & test marts in <code class="font-mono">_marts.yml</code> (FK <code class="font-mono">relationships</code>, <code class="font-mono">unique_combination_of_columns</code>) and write 2 singular tests: Earth temperature limits (-90°C..+60°C) and daily vs hourly rain reconciliation (≤0.05mm).',
+          '<strong>Step 10:</strong> Create <code class="font-mono">snapshots/snap_cities.yml</code> (<code class="font-mono">strategy: check</code>) and expose <code class="font-mono">dim_locations_history.sql</code>. Demonstrate SCD2 by editing Manila → NCR → Metro Manila.',
+        ],
+      },
+      {
+        title: 'Milestone 5 · Steps 11–15: Docs, BigQuery, Pytest & Push',
+        badge: 'Week 16',
+        codeKey: 'fct_daily_weather.sql',
+        items: [
+          '<strong>Steps 11–12:</strong> Run <code class="font-mono text-pass">dbt build</code> (PASS=44 in 5.26s), inspect <code class="font-mono">dbt compile</code> SQL, and launch <code class="font-mono">dbt docs generate && dbt docs serve --port 8081</code> to capture your lineage graph screenshot.',
+          '<strong>Step 13 (BigQuery Cloud):</strong> Create free Sandbox project, run <code class="font-mono">gcloud auth application-default login</code>, load raw partitions, export <code class="font-mono">.env</code> (<code class="font-mono">set -a; source ../../.env; set +a</code>), and run <code class="font-mono">dbt build --target bigquery</code> (later runs: <code class="font-mono">--exclude "resource_type: snapshot"</code>).',
+          '<strong>Steps 14–15:</strong> Write offline Pytest suite using <code class="font-mono">FakeBigQueryClient</code> (34 passed, Ruff & mypy clean), update README with screenshots, verify <code class="font-mono">.env</code> & <code class="font-mono">target/</code> are ignored, and push.',
+        ],
+      },
+    ];
+
+    const CODE_FILES = {
+      'load_warehouse.py': {
+        path: 'weather_pipeline/load_warehouse.py',
+        note: 'Idempotent warehouse loader supporting local DuckDB transactions & BigQuery $YYYYMMDD partition overwrites.',
+        code: `def load_to_duckdb(table: pa.Table, database_path: str) -> int:
+    """Local warehouse: delete loaded days, then insert, in one transaction."""
+    Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(database_path) as con:
+        con.register("incoming", table)  # Zero-copy Arrow view
+        con.execute("CREATE SCHEMA IF NOT EXISTS raw")
+        con.execute(f"CREATE TABLE IF NOT EXISTS raw.{RAW_TABLE} AS SELECT * FROM incoming WHERE false")
+        con.execute("BEGIN TRANSACTION")
+        con.execute(f"DELETE FROM raw.{RAW_TABLE} WHERE reading_date IN (SELECT DISTINCT reading_date FROM incoming)")
+        con.execute(f"INSERT INTO raw.{RAW_TABLE} SELECT * FROM incoming")
+        con.execute("COMMIT")
+        row = con.execute(f"SELECT count(*) FROM raw.{RAW_TABLE}").fetchone()
+        return int(row[0]) if row else 0
+
+def load_to_bigquery(table: pa.Table, settings: Settings, client: Any = None) -> int:
+    """Cloud warehouse: one Parquet load job per day, overwriting only that day's partition."""
+    from google.cloud import bigquery
+    if not settings.gcp_project_id:
+        raise SystemExit("Set GCP_PROJECT_ID in .env to load into BigQuery")
+    client = client or bigquery.Client(project=settings.gcp_project_id)
+    dataset_id = f"{settings.gcp_project_id}.{settings.bq_raw_dataset}"
+    raw_table = bigquery.Table(f"{dataset_id}.{RAW_TABLE}", schema=bigquery_schema(bigquery))
+    raw_table.time_partitioning = bigquery.TimePartitioning(field="reading_date")
+    client.create_table(raw_table, exists_ok=True)
+
+    loaded = 0
+    for day in sorted(set(table.column("reading_date").to_pylist())):
+        day_table = table.filter(pc.equal(table["reading_date"], pa.scalar(day, pa.date32())))
+        # Partition decorator "$YYYYMMDD" + WRITE_TRUNCATE replaces ONLY that single day
+        table_id = f"{dataset_id}.{RAW_TABLE}\${day:%Y%m%d}"
+        job_config = bigquery.LoadJobConfig(
+            source_format=bigquery.SourceFormat.PARQUET,
+            write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+        )
+        job = client.load_table_from_file(to_parquet_bytes(day_table), table_id, job_config=job_config)
+        job.result()
+        loaded += day_table.num_rows
+    return loaded`,
+      },
+      'dbt_project.yml': {
+        path: 'dbt/weather_dbt/dbt_project.yml',
+        note: 'Configures folder-wide materializations (staging/int = view, marts = table) and isolated target schemas.',
+        code: `name: weather_dbt
+version: "1.0.0"
+profile: weather_dbt
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  weather_dbt:
+    staging:
+      +materialized: view
+      +schema: staging       # -> analytics_staging
+    intermediate:
+      +materialized: view
+      +schema: intermediate  # -> analytics_intermediate
+    marts:
+      +materialized: table   # Stored results for fast BI queries
+      +schema: marts         # -> analytics_marts
+
+seeds:
+  weather_dbt:
+    +schema: seeds           # -> analytics_seeds`,
+      },
+      'stg_weather_readings.sql': {
+        path: 'dbt/weather_dbt/models/staging/stg_weather_readings.sql',
+        note: 'Standard CTE recipe: source() -> window deduplication -> deterministic surrogate key & explicit UTC naming.',
+        code: `with source as (
+    select * from {{ source('raw', 'weather_readings') }}
+),
+
+ranked as (
+    -- Safety net: if the same city-hour ever arrives twice, keep the latest copy.
+    select
+        *,
+        row_number() over (
+            partition by city, reading_time
+            order by ingested_at desc
+        ) as row_num
+    from source
+),
+
+renamed as (
+    select
+        {{ dbt_utils.generate_surrogate_key(['city', 'reading_time']) }} as reading_id,
+        city,
+        reading_time as reading_at_utc,
+        reading_date,
+        temperature_c,
+        humidity_pct,
+        precipitation_mm,
+        wind_speed_kmh,
+        ingested_at
+    from ranked
+    where row_num = 1
+)
+
+select * from renamed`,
+      },
+      'fct_daily_weather.sql': {
+        path: 'dbt/weather_dbt/models/marts/fct_daily_weather.sql',
+        note: 'Final analytical fact table featuring 7-day rolling average & day-over-day temperature delta via SQL window functions.',
+        code: `-- Grain: one row per city per day, with trend columns for dashboards.
+with daily as (
+    select * from {{ ref('int_weather_daily_city') }}
+)
+
+select
+    {{ dbt_utils.generate_surrogate_key(['daily.city', 'daily.reading_date']) }} as daily_weather_id,
+    locations.location_key,
+    daily.city,
+    daily.reading_date,
+    daily.readings_count,
+    daily.min_temp_c,
+    daily.max_temp_c,
+    round(daily.avg_temp_c, 2)             as avg_temp_c,
+    daily.max_temp_c - daily.min_temp_c    as temp_range_c,
+    round(daily.avg_humidity_pct, 1)       as avg_humidity_pct,
+    round(daily.total_precipitation_mm, 2) as total_precipitation_mm,
+    daily.rainy_hours,
+    daily.max_wind_speed_kmh,
+    round(
+        avg(daily.avg_temp_c) over (
+            partition by daily.city
+            order by daily.reading_date
+            rows between 6 preceding and current row
+        ), 2
+    ) as avg_temp_c_7d,
+    round(
+        daily.avg_temp_c - lag(daily.avg_temp_c) over (
+            partition by daily.city
+            order by daily.reading_date
+        ), 2
+    ) as avg_temp_change_vs_prev_day
+from daily
+inner join {{ ref('dim_locations') }} as locations
+    on daily.city = locations.city`,
+      },
+      'assert_daily_rain_matches_hourly.sql': {
+        path: 'dbt/weather_dbt/tests/assert_daily_rain_matches_hourly.sql',
+        note: 'Singular reconciliation test: returns 0 rows = PASS. Catches join fan-outs and aggregation bugs across marts.',
+        code: `-- Singular test (reconciliation): daily rain totals must equal the sum of hourly rain.
+-- If the two marts disagree by more than 0.05 mm, something went wrong between them.
+
+with hourly as (
+    select
+        location_key,
+        reading_date,
+        sum(precipitation_mm) as hourly_total
+    from {{ ref('fct_hourly_weather') }}
+    group by location_key, reading_date
+)
+
+select
+    daily.city,
+    daily.reading_date,
+    daily.total_precipitation_mm,
+    hourly.hourly_total
+from {{ ref('fct_daily_weather') }} as daily
+inner join hourly
+    on daily.location_key = hourly.location_key
+   and daily.reading_date = hourly.reading_date
+where abs(coalesce(daily.total_precipitation_mm, 0) - coalesce(hourly.hourly_total, 0)) > 0.05`,
+      },
+      'snap_cities.yml': {
+        path: 'dbt/weather_dbt/snapshots/snap_cities.yml',
+        note: 'Declarative SCD Type 2 snapshot replacing ~40 lines of manual merge SQL with 10 lines of YAML.',
+        code: `snapshots:
+  - name: snap_cities
+    relation: ref('cities')
+    description: "Tracks every change to a city's attributes over time (SCD Type 2)."
+    config:
+      schema: snapshots
+      unique_key: city
+      strategy: check
+      check_cols:
+        - country
+        - region
+        - latitude
+        - longitude
+        - timezone
+        - climate_zone`,
+      },
+    };
+
+    let activeMilestone = 0;
+    let activeCodeKey = 'load_warehouse.py';
+
+    function renderRoadmap() {
+      const container = document.getElementById('roadmap-accordion');
+      container.innerHTML = MILESTONES.map((m, idx) => {
+        const isOpen = idx === activeMilestone;
+        return `
+          <div class="glass-card rounded-2xl overflow-hidden border ${isOpen ? 'border-dbt/60 shadow-glowDbt' : 'border-slate-200 dark:border-slate-800'} transition-all">
+            <button onclick="toggleMilestone(${idx})" class="w-full px-5 py-4 flex items-center justify-between gap-3 text-left">
+              <div>
+                <span class="inline-block text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-dbt/15 text-dbt mb-1">${m.badge}</span>
+                <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">${m.title}</h3>
+              </div>
+              <svg class="w-5 h-5 text-slate-400 shrink-0 transition-transform duration-300 ${isOpen ? 'rotate-180 text-dbt' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+              </svg>
+            </button>
+            <div class="${isOpen ? 'block' : 'hidden'} px-5 pb-5 pt-1 border-t border-slate-200/70 dark:border-slate-800/70">
+              <ul class="space-y-3 text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed mt-2">
+                ${m.items.map((item) => `<li class="flex gap-2.5"><span class="text-dbt font-bold mt-0.5">▸</span><span>${item}</span></li>`).join('')}
+              </ul>
+              <button onclick="selectCodeTab('${m.codeKey}')" class="mt-4 inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-bq hover:underline">
+                View ${m.codeKey} in Code Explorer →
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleMilestone(idx) {
+      activeMilestone = activeMilestone === idx ? -1 : idx;
+      if (activeMilestone !== -1) {
+        activeCodeKey = MILESTONES[activeMilestone].codeKey;
+        renderCodeExplorer();
+      }
+      renderRoadmap();
+    }
+
+    function highlightCode(raw) {
+      const esc = raw
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      return esc
+        .replace(/(\{\{.*?\}\}|\{%.*?%\})/g, '<span class="tok-jinja">$1</span>')
+        .replace(/(#.*$|--.*$)/gm, '<span class="tok-cmt">$1</span>')
+        .replace(/\b(select|from|where|with|as|inner|join|on|group by|order by|over|partition by|rows between|preceding and current row|def|return|if|not|for|in|import|from|raise|and|or|name|version|profile|models|seeds|snapshots|config|strategy|unique_key)\b/gi, '<span class="tok-kw">$1</span>');
+    }
+
+    function renderCodeExplorer() {
+      const tabs = document.getElementById('code-tabs');
+      tabs.innerHTML = Object.keys(CODE_FILES).map((key) => {
+        const active = key === activeCodeKey;
+        return `
+          <button onclick="selectCodeTab('${key}')" class="px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors ${
+            active ? 'bg-dbt text-white font-semibold' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+          }">${key}</button>
+        `;
+      }).join('');
+
+      const file = CODE_FILES[activeCodeKey];
+      document.getElementById('code-active-path').textContent = file.path;
+      document.getElementById('code-viewer').innerHTML = highlightCode(file.code);
+      document.getElementById('code-note').textContent = '💡 ' + file.note;
+    }
+
+    function selectCodeTab(key) {
+      activeCodeKey = key;
+      renderCodeExplorer();
+    }
+
+    /* -----------------------------------------------------------------------
+       9. "BREAK IT ON PURPOSE" INTERACTIVE LAB (ALL 8 EXPERIMENTS)
+    ----------------------------------------------------------------------- */
+    const EXPERIMENTS = [
+      {
+        num: 1,
+        title: 'Disable Staging Deduplication + Insert Duplicate Row',
+        severity: 'error',
+        mutation: 'In stg_weather_readings.sql change `where row_num = 1` → `where row_num >= 1`, insert a duplicate raw row in DuckDB, and run `dbt build`.',
+        terminal: `14:02:11  FAIL 1 unique_stg_weather_readings_reading_id [FAIL 1 in 0.04s]\n14:02:11  SKIP relation int_weather_readings_enriched\n14:02:11  SKIP relation fct_hourly_weather\n14:02:11  SKIP relation fct_daily_weather\nDone. PASS=14 WARN=0 ERROR=1 SKIP=18`,
+        whatHappens: 'unique_stg_weather_readings_reading_id FAILS, and every single downstream model & test is automatically SKIPPED.',
+        lesson: 'Staging de-duplication is your firewall, and `dbt build` stops bad data from polluting downstream marts. (Re-run load-warehouse afterward to clean raw.)',
+      },
+      {
+        num: 2,
+        title: 'Invalid Category in Seed Reference CSV',
+        severity: 'error',
+        mutation: 'In `seeds/cities.csv`, change Tokyo’s `climate_zone` from `temperate` to `arid`, then run `dbt build`.',
+        terminal: `14:05:44  FAIL 1 accepted_values_stg_seeds_cities_climate_zone__tropical__temperate\n  Got 1 result ("arid"), configured to fail if != 0\n14:05:44  SKIP downstream models depending on stg_seeds_cities`,
+        whatHappens: 'The `accepted_values` test on `stg_seeds_cities.climate_zone` immediately fails.',
+        lesson: 'Validity tests catch unexpected categories, typos, and upstream taxonomy drift before dashboards break.',
+      },
+      {
+        num: 3,
+        title: 'Orphaned Fact Rows (Delete Davao from cities.csv)',
+        severity: 'error',
+        mutation: 'Delete the `Davao` line from `seeds/cities.csv` and execute `dbt build`.',
+        terminal: `14:09:18  FAIL 72 relationships_stg_weather_readings_city__city__ref_stg_seeds_cities_\n  72 readings for "Davao" have no matching city in stg_seeds_cities!`,
+        whatHappens: 'The `relationships` test on `stg_weather_readings.city` fails for all Davao readings.',
+        lesson: 'Referential integrity: cloud warehouses rarely enforce foreign keys, so dbt `relationships` tests guarantee no facts exist without a matching dimension.',
+      },
+      {
+        num: 4,
+        title: 'Wrong Aggregation Logic (max instead of sum)',
+        severity: 'error',
+        mutation: 'In `int_weather_daily_city.sql`, replace `sum(precipitation_mm)` with `max(precipitation_mm)` and run `dbt build`.',
+        terminal: `14:12:03  FAIL 3 assert_daily_rain_matches_hourly [FAIL 3 in 0.08s]\n  Manila 2026-11-09: daily=4.20mm vs hourly_sum=18.65mm (diff > 0.05mm)`,
+        whatHappens: 'All column tests pass—but singular test `assert_daily_rain_matches_hourly` FAILS!',
+        lesson: 'Reconciliation tests catch subtle business-logic bugs and double-counting that column-level generic tests can never see.',
+      },
+      {
+        num: 5,
+        title: 'Simulate Stale Upstream Pipeline (1-Minute Freshness)',
+        severity: 'warn',
+        mutation: 'In `_sources.yml`, set `warn_after: {count: 1, period: minute}` and run `dbt source freshness`.',
+        terminal: `14:15:22  WARN freshness of raw.weather_readings [WARN in 0.05s]\n  max_loaded_at: 2026-11-15T11:00:00Z (age: 3h 15m > threshold: 1m)`,
+        whatHappens: '`dbt source freshness` emits a WARN status for `raw.weather_readings`.',
+        lesson: 'Freshness checks eliminate silent pipeline failures—alerting your team before executives notice frozen dashboards.',
+      },
+      {
+        num: 6,
+        title: 'Hard-Code Table Name Instead of {{ ref() }}',
+        severity: 'warn',
+        mutation: 'In `dim_locations.sql`, replace `{{ ref("stg_seeds_cities") }}` with hard-coded `analytics_staging.stg_seeds_cities`, then run `dbt docs generate`.',
+        terminal: `Lineage DAG Warning:\n  [stg_seeds_cities]  ✕ (BROKEN EDGE)  [dim_locations]\n  Fresh dbt build may execute dim_locations BEFORE stg_seeds_cities exists!`,
+        whatHappens: 'It might run if the view already exists, but the lineage arrow disappears and clean builds fail due to wrong execution order.',
+        lesson: 'Always use `ref()` and `source()`—they are what make dbt’s automatic DAG orchestration and lineage graph work.',
+      },
+      {
+        num: 7,
+        title: 'Downgrade Failing Test Severity to Warn',
+        severity: 'warn',
+        mutation: 'Add `config: { severity: warn }` under a failing test in YAML and re-run `dbt build`.',
+        terminal: `14:21:09  WARN 1 accepted_values_stg_seeds_cities_climate_zone [WARN 1 in 0.03s]\n14:21:10  OK created table analytics_marts.fct_daily_weather\nDone. PASS=43 WARN=1 ERROR=0 SKIP=0`,
+        whatHappens: 'The build logs `WARN` in amber, but continues executing all downstream models without halting.',
+        lesson: 'Not every anomaly should wake someone up or block BI refreshes—use `error` for critical invariants and `warn` for soft alerts.',
+      },
+      {
+        num: 8,
+        title: 'BigQuery Columnar Cost Test: SELECT * vs 2 Columns',
+        severity: 'info',
+        mutation: 'In the BigQuery console, compare the validator estimate for `SELECT *` vs `SELECT city, temperature_c` on `fct_hourly_weather`.',
+        terminal: `Query A: SELECT * FROM analytics_marts.fct_hourly_weather\n  -> Validator: "This query will process 48.2 KB when run."\nQuery B: SELECT city, temperature_c FROM analytics_marts.fct_hourly_weather\n  -> Validator: "This query will process 8.4 KB when run." (-82.6% bytes!)`,
+        whatHappens: 'The two-column query scans dramatically fewer bytes before you even click Run.',
+        lesson: 'Columnar storage means you literally pay per column read. Never run `SELECT *` on large production BigQuery tables.',
+      },
+    ];
+
+    const triggeredExperiments = new Set();
+
+    function renderExperiments() {
+      const grid = document.getElementById('experiments-grid');
+      grid.innerHTML = EXPERIMENTS.map((exp) => {
+        const isTriggered = triggeredExperiments.has(exp.num);
+        const badgeStyle =
+          exp.severity === 'error'
+            ? 'bg-rose-500/15 text-rose-500 border-rose-500/40'
+            : exp.severity === 'warn'
+            ? 'bg-duck/15 text-duck border-duck/40'
+            : 'bg-bq/15 text-bq border-bq/40';
+        const borderClass = isTriggered
+          ? exp.severity === 'error'
+            ? 'border-rose-500/70 shadow-lg shadow-rose-500/10'
+            : exp.severity === 'warn'
+            ? 'border-duck/70 shadow-lg shadow-duck/10'
+            : 'border-bq/70 shadow-lg shadow-bq/10'
+          : 'border-slate-200 dark:border-slate-800';
+
+        return `
+          <div class="glass-card rounded-2xl p-5 border-2 ${borderClass} transition-all duration-300 flex flex-col justify-between">
+            <div>
+              <div class="flex items-start justify-between gap-3 mb-3">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center ${isTriggered ? badgeStyle : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">#${exp.num}</span>
+                  <h3 class="text-sm font-bold text-slate-900 dark:text-white leading-snug">${exp.title}</h3>
+                </div>
+                <button onclick="toggleExperiment(${exp.num})" class="shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
+                  isTriggered
+                    ? 'bg-slate-800 text-white hover:bg-slate-700'
+                    : exp.severity === 'info'
+                    ? 'bg-bq/15 text-bq hover:bg-bq hover:text-slate-950 border border-bq/30'
+                    : 'bg-rose-500/15 text-rose-500 hover:bg-rose-500 hover:text-white border border-rose-500/30'
+                }">
+                  ${isTriggered ? 'Undo Fix' : exp.severity === 'info' ? 'Run Compare' : 'Trigger Failure'}
+                </button>
+              </div>
+              <p class="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-3">${exp.mutation}</p>
+            </div>
+
+            ${
+              isTriggered
+                ? `
+                <div class="mt-2 space-y-3">
+                  <div class="rounded-xl bg-slate-950 border border-slate-800 p-3 font-mono text-[11px] overflow-x-auto ${
+                    exp.severity === 'error' ? 'text-rose-400' : exp.severity === 'warn' ? 'text-amber-300' : 'text-sky-300'
+                  }">
+                    <pre class="whitespace-pre-wrap leading-relaxed">${exp.terminal}</pre>
+                  </div>
+                  <div class="rounded-xl bg-slate-100/90 dark:bg-slatebg/90 border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1.5">
+                    <div><strong class="text-slate-900 dark:text-white">What happens:</strong> <span class="text-slate-600 dark:text-slate-300">${exp.whatHappens}</span></div>
+                    <div><strong class="text-pass">Lesson:</strong> <span class="text-slate-600 dark:text-slate-300">${exp.lesson}</span></div>
+                  </div>
+                </div>
+                `
+                : `
+                <div class="mt-2 pt-3 border-t border-slate-200/70 dark:border-slate-800/70 flex items-center justify-between text-[11px] font-mono text-slate-400">
+                  <span>Status: Healthy baseline (PASS)</span>
+                  <span>Click button to simulate →</span>
+                </div>
+                `
+            }
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleExperiment(num) {
+      if (triggeredExperiments.has(num)) {
+        triggeredExperiments.delete(num);
+      } else {
+        triggeredExperiments.add(num);
+      }
+      renderExperiments();
+    }
+
+    function toggleAllExperiments(trigger) {
+      triggeredExperiments.clear();
+      if (trigger) {
+        EXPERIMENTS.forEach((e) => triggeredExperiments.add(e.num));
+      }
+      renderExperiments();
+    }
+
+    /* -----------------------------------------------------------------------
+       10. DEFINITION OF DONE CHECKLIST (ALL 9 ITEMS)
+    ----------------------------------------------------------------------- */
+    const DOD_ITEMS = [
+      'load-warehouse loads DuckDB and BigQuery idempotently (re-runs do not double counts)',
+      'dbt project follows staging → intermediate → marts with official naming conventions',
+      'dbt build shows PASS=44 locally, and the same project builds cleanly on BigQuery',
+      'Used all 4 built-in generic tests, dbt_utils tests, a custom generic test & 2 singular tests (and can explain each)',
+      'SCD Type 2 history demonstrated with snap_cities snapshot (Step 10 Manila experiment)',
+      'dbt source freshness passes, and you can explain why freshness alerts matter',
+      'dbt docs lineage graph screenshot is embedded in your README.md',
+      'uv run pytest shows 34 passing; Ruff and mypy are clean; everything pushed to Git',
+      '85%+ score achieved on the Phase 4 knowledge check',
+    ];
+
+    let checkedDod = new Set();
+    try {
+      const saved = JSON.parse(localStorage.getItem('phase4_dod') || '[]');
+      if (Array.isArray(saved)) checkedDod = new Set(saved);
+    } catch (e) {}
+
+    function renderDod() {
+      const list = document.getElementById('dod-list');
+      list.innerHTML = DOD_ITEMS.map((item, idx) => {
+        const checked = checkedDod.has(idx);
+        return `
+          <label class="flex items-start gap-3 p-3 rounded-xl cursor-pointer transition-colors border ${
+            checked
+              ? 'bg-pass/10 border-pass/30'
+              : 'bg-slate-100/60 dark:bg-slatebg/60 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+          }">
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleDod(${idx})" class="mt-0.5 w-4 h-4 rounded accent-emerald-500 cursor-pointer shrink-0" />
+            <span class="text-xs sm:text-[13px] leading-snug ${checked ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-700 dark:text-slate-200'}">${item}</span>
+          </label>
+        `;
+      }).join('');
+
+      const count = checkedDod.size;
+      const pct = Math.round((count / DOD_ITEMS.length) * 100);
+      document.getElementById('dod-counter').textContent = `${count} / ${DOD_ITEMS.length} (${pct}%)`;
+      document.getElementById('dod-progress-bar').style.width = `${pct}%`;
+
+      const banner = document.getElementById('dod-complete-banner');
+      if (count === DOD_ITEMS.length) {
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function toggleDod(idx) {
+      if (checkedDod.has(idx)) {
+        checkedDod.delete(idx);
+      } else {
+        checkedDod.add(idx);
+      }
+      try {
+        localStorage.setItem('phase4_dod', JSON.stringify([...checkedDod]));
+      } catch (e) {}
+      renderDod();
+    }
+
+    /* -----------------------------------------------------------------------
+       11. SOS TROUBLESHOOTING KNOWLEDGE BASE (ALL 14 ERRORS FROM PAGE 47)
+    ----------------------------------------------------------------------- */
+    const SOS_ENTRIES = [
+      { cat: 'CLI & Setup', err: 'dbt: command not found', fix: 'Create the alias from Step 1 (`alias dbt=\'uv run --group dbt dbt\'`) and run `source ~/.bashrc`, or invoke `uv run --group dbt dbt` directly.' },
+      { cat: 'CLI & Setup', err: "Could not find profile named 'weather_dbt'", fix: 'Run dbt from inside `dbt/weather_dbt` (where `profiles.yml` lives), or pass `--profiles-dir .`.' },
+      { cat: 'dbt & Tests', err: "dbt_utils is undefined / 'dbt_utils' is undefined", fix: 'Run `dbt deps` to download packages defined in `packages.yml` into `dbt_packages/`.' },
+      { cat: 'DuckDB', err: 'Catalog Error: Table with name weather_readings does not exist', fix: 'Run `load-warehouse` first (Step 2). Remember: dbt only transforms data already in the warehouse—it does not load it.' },
+      { cat: 'DuckDB', err: 'IO Error: Could not set lock on file warehouse.duckdb', fix: 'Another process (DBeaver, a Python shell, or another dbt run) holds the file open. Close that connection before running dbt.' },
+      { cat: 'dbt & Tests', err: "Warning: Did not find matching node for patch with name 'dim_locations_history'", fix: 'You added `_marts.yml` before creating the `dim_locations_history.sql` model. Finish Step 10 and the warning disappears.' },
+      { cat: 'dbt & Tests', err: 'Old tutorials use tests: and no arguments:', fix: 'Newer dbt uses `data_tests:` and nests settings under `arguments:`. Old syntax still works in dbt 1.x but emits deprecation warnings.' },
+      { cat: 'dbt & Tests', err: 'relationships / accepted_values fail right after editing the seed', fix: 'Run `dbt seed` (or `dbt build`) so the warehouse table actually reflects your edited `seeds/cities.csv`.' },
+      { cat: 'BigQuery', err: 'BigQuery: DefaultCredentialsError: Your default credentials were not found', fix: 'Run `gcloud auth application-default login` (Step 13b) so Python and dbt OAuth detect `~/.config/gcloud/`.' },
+      { cat: 'BigQuery', err: 'BigQuery: 403 User does not have bigquery.jobs.create permission / quota project errors', fix: 'Run `gcloud auth application-default set-quota-project YOUR_PROJECT_ID`, and verify `GCP_PROJECT_ID` in `.env` is the Project ID (not display name).' },
+      { cat: 'BigQuery', err: 'BigQuery: Dataset ... was not found in location US', fix: 'All datasets must share one region. Keep `BQ_LOCATION=US` everywhere, or delete and recreate datasets in the same location.' },
+      { cat: 'BigQuery', err: 'BigQuery Sandbox: DML queries are not allowed in the free tier on the snapshot', fix: 'Expected after the first snapshot run (subsequent runs need MERGE). Use `--exclude "resource_type: snapshot"`, or enable billing with a $1 budget alert.' },
+      { cat: 'BigQuery', err: 'BigQuery Sandbox: tables disappeared', fix: 'BigQuery Sandbox tables and partitions expire automatically after 60 days. Simply re-run `load-warehouse` and `dbt build --target bigquery`.' },
+      { cat: 'BigQuery', err: 'set-GCP_PROJECT_ID appears in a dbt error', fix: 'dbt reads shell environment variables, not `.env`. Run `set -a; source ../../.env; set +a` in your terminal first (Step 13d).' },
+    ];
+
+    let activeSosCat = 'all';
+    let sosSearchTerm = '';
+
+    function renderSos() {
+      const grid = document.getElementById('sos-grid');
+      const empty = document.getElementById('sos-empty');
+      const q = sosSearchTerm.trim().toLowerCase();
+
+      const filtered = SOS_ENTRIES.filter((item) => {
+        const matchCat = activeSosCat === 'all' || item.cat === activeSosCat;
+        const matchQ = !q || item.err.toLowerCase().includes(q) || item.fix.toLowerCase().includes(q) || item.cat.toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      if (!filtered.length) {
+        grid.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+
+      empty.classList.add('hidden');
+      grid.innerHTML = filtered.map((item) => {
+        const catColor =
+          item.cat === 'BigQuery' ? 'text-bq bg-bq/15' :
+          item.cat === 'DuckDB' ? 'text-duck bg-duck/15' :
+          item.cat === 'dbt & Tests' ? 'text-dbt bg-dbt/15' : 'text-purple-400 bg-purple-500/15';
+        return `
+          <div class="rounded-2xl p-4 bg-white/80 dark:bg-slatebg/90 border border-slate-200 dark:border-slate-800 hover:border-dbt/40 transition-colors">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold ${catColor}">${item.cat}</span>
+            </div>
+            <div class="font-mono text-xs font-bold text-rose-500 dark:text-rose-400 mb-2 leading-snug">${item.err}</div>
+            <div class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed"><strong class="text-pass">Fix:</strong> ${item.fix}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* -----------------------------------------------------------------------
+       12. SCROLL EFFECTS, COUNTERS, THEME TOGGLE & INITIALIZATION
+    ----------------------------------------------------------------------- */
+    function initScrollRevealAndCounters() {
+      const revealObs = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('visible');
+            revealObs.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.08 });
+
+      document.querySelectorAll('.reveal').forEach((el) => revealObs.observe(el));
+
+      // Animated KPI number counters
+      const counterObs = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const el = entry.target;
+          const target = parseInt(el.dataset.target, 10);
+          const duration = 900;
+          const start = performance.now();
+          function tick(now) {
+            const p = Math.min((now - start) / duration, 1);
+            const eased = 1 - Math.pow(1 - p, 3);
+            el.textContent = Math.round(target * eased);
+            if (p < 1) requestAnimationFrame(tick);
+          }
+          requestAnimationFrame(tick);
+          counterObs.unobserve(el);
+        });
+      }, { threshold: 0.3 });
+
+      document.querySelectorAll('.kpi-counter').forEach((el) => counterObs.observe(el));
+    }
+
+    function initNavigationTracking() {
+      const sections = document.querySelectorAll('main section[id]');
+      const navLinks = document.querySelectorAll('.nav-link');
+
+      const navObs = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const id = entry.target.getAttribute('id');
+            navLinks.forEach((link) => {
+              link.classList.toggle('active', link.getAttribute('href') === '#' + id);
+            });
+          }
+        });
+      }, { rootMargin: '-35% 0px -55% 0px' });
+
+      sections.forEach((sec) => navObs.observe(sec));
+
+      window.addEventListener('scroll', () => {
+        const doc = document.documentElement;
+        const scrolled = doc.scrollTop / (doc.scrollHeight - doc.clientHeight);
+        document.getElementById('scroll-progress').style.width = `${Math.min(Math.max(scrolled * 100, 0), 100)}%`;
+      }, { passive: true });
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      // Load saved theme
+      try {
+        const savedTheme = localStorage.getItem('phase4_theme');
+        if (savedTheme === 'light') {
+          document.documentElement.classList.remove('dark');
+        }
+      } catch (e) {}
+
+      // Theme Toggle
+      document.getElementById('theme-toggle').addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        try {
+          localStorage.setItem('phase4_theme', isDark ? 'dark' : 'light');
+        } catch (e) {}
+        buildCharts();
+        drawDagEdges();
+      });
+
+      // Mobile Drawer
+      const mobileBtn = document.getElementById('mobile-menu-btn');
+      const mobileDrawer = document.getElementById('mobile-drawer');
+      mobileBtn.addEventListener('click', () => mobileDrawer.classList.toggle('hidden'));
+      document.querySelectorAll('.mobile-nav-link').forEach((a) => {
+        a.addEventListener('click', () => mobileDrawer.classList.add('hidden'));
+      });
+
+      // DAG Node Click & Layer Filter Bindings
+      document.querySelectorAll('.dag-node').forEach((el) => {
+        el.addEventListener('click', () => selectDagNode(el.dataset.node));
+      });
+      document.querySelectorAll('.dag-filter-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeDagLayer = btn.dataset.layer;
+          document.querySelectorAll('.dag-filter-btn').forEach((b) => {
+            const active = b.dataset.layer === activeDagLayer;
+            b.className = `dag-filter-btn px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+              active
+                ? 'bg-dbt text-white shadow-glowDbt'
+                : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700'
+            }`;
+          });
+          updateDagVisuals();
+        });
+      });
+      document.getElementById('dag-reset-btn').addEventListener('click', () => {
+        selectedDagNode = null;
+        activeDagLayer = 'all';
+        document.querySelector('.dag-filter-btn[data-layer="all"]').click();
+      });
+
+      // Warehouse Switcher
+      document.querySelectorAll('.wh-btn').forEach((btn) => {
+        btn.addEventListener('click', () => selectWarehouseTab(btn.dataset.wh));
+      });
+
+      // Curriculum Week Tabs & Resources Drawer
+      document.querySelectorAll('.week-tab').forEach((btn) => {
+        btn.addEventListener('click', () => renderWeek(btn.dataset.week));
+      });
+      document.getElementById('toggle-resources-btn').addEventListener('click', () => {
+        const drawer = document.getElementById('resources-drawer');
+        const chev = document.getElementById('resources-chevron');
+        drawer.classList.toggle('hidden');
+        chev.classList.toggle('rotate-180');
+      });
+
+      // Code & Pitch Copy Buttons
+      document.getElementById('copy-code-btn').addEventListener('click', () => {
+        copyTextToClipboard(CODE_FILES[activeCodeKey].code, `Copied ${activeCodeKey}!`);
+      });
+      document.getElementById('copy-pitch-btn').addEventListener('click', () => {
+        const pitch = document.getElementById('interview-pitch').textContent.trim();
+        copyTextToClipboard(pitch, 'Interview pitch copied!');
+      });
+
+      // SOS Search & Category Filters
+      document.getElementById('sos-search').addEventListener('input', (e) => {
+        sosSearchTerm = e.target.value;
+        renderSos();
+      });
+      document.querySelectorAll('.sos-cat-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeSosCat = btn.dataset.cat;
+          document.querySelectorAll('.sos-cat-btn').forEach((b) => {
+            const active = b.dataset.cat === activeSosCat;
+            b.className = `sos-cat-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+              active ? 'bg-dbt text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+            }`;
+          });
+          renderSos();
+        });
+      });
+
+      // Initial Renders
+      renderDeliverables();
+      renderWeek(13);
+      setScdRun(1);
+      renderRoadmap();
+      renderCodeExplorer();
+      renderExperiments();
+      renderDod();
+      renderSos();
+      initScrollRevealAndCounters();
+      initNavigationTracking();
+    });
+
+    // Build charts & calculate SVG lineage paths after full layout load & on resize
+    window.onload = function () {
+      buildCharts();
+      updateDagVisuals();
+      window.addEventListener('resize', () => {
+        drawDagEdges();
+      });
+    };
+  </script>
+</body>
+</html>

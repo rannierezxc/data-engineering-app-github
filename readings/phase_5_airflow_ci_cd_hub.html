@@ -1,0 +1,2763 @@
+<!DOCTYPE html>
+<html lang="en" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phase 5: Apache Airflow Orchestration, GitHub Actions CI/CD & Production Capstone</title>
+
+  <!-- Google Fonts: Inter for UI/Prose & JetBrains Mono for Code/Commands -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Configure Tailwind theme tokens & class-based Dark Mode
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            navy: {
+              950: '#060a14',
+              900: '#0a0f1e',
+              850: '#0f172a',
+              800: '#131c33',
+            },
+            airflow: '#06b6d4',
+            ghgreen: '#10b981',
+            dbtorange: '#f97316',
+            accentindigo: '#6366f1',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Chart.js via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Minimal Custom Styles for Grid Backdrop, Scroll-Reveal, and DAG Pulse Animations -->
+  <style>
+    /* Subtle background grid pattern */
+    .bg-grid-dark {
+      background-image:
+        linear-gradient(to right, rgba(99, 102, 241, 0.07) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(6, 182, 212, 0.07) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+    .bg-grid-light {
+      background-image:
+        linear-gradient(to right, rgba(15, 23, 42, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+
+    /* Scroll reveal animations */
+    .reveal {
+      opacity: 0;
+      transform: translateY(22px);
+      transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1), transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* DAG Node animated glow states */
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(6, 182, 212, 0.55); }
+      70% { box-shadow: 0 0 0 10px rgba(6, 182, 212, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(6, 182, 212, 0); }
+    }
+    @keyframes pulseAmber {
+      0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
+      70% { box-shadow: 0 0 0 10px rgba(245, 158, 11, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+    }
+    .dag-running {
+      animation: pulseRing 1.3s infinite;
+    }
+    .dag-retry {
+      animation: pulseAmber 1.2s infinite;
+    }
+
+    /* Custom subtle scrollbars for code blocks and logs */
+    .custom-scroll::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.35);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(99, 102, 241, 0.45);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(6, 182, 212, 0.7);
+    }
+  </style>
+</head>
+
+<body class="font-sans antialiased bg-slate-50 text-slate-800 dark:bg-navy-900 dark:text-slate-100 transition-colors duration-300 overflow-x-hidden selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Ambient Background Grid & Soft Radial Glows -->
+  <div class="fixed inset-0 -z-10 pointer-events-none">
+    <div class="absolute inset-0 bg-grid-light dark:bg-grid-dark opacity-90"></div>
+    <div class="absolute -top-32 -left-24 w-96 h-96 rounded-full bg-cyan-500/15 dark:bg-cyan-500/10 blur-3xl"></div>
+    <div class="absolute top-1/3 -right-24 w-96 h-96 rounded-full bg-indigo-500/15 dark:bg-indigo-500/10 blur-3xl"></div>
+    <div class="absolute bottom-0 left-1/3 w-80 h-80 rounded-full bg-emerald-500/10 blur-3xl"></div>
+  </div>
+
+  <!-- Reading Progress Bar -->
+  <div id="reading-progress" class="fixed top-0 left-0 h-1 w-0 z-50 bg-gradient-to-r from-cyan-400 via-indigo-500 to-emerald-400 transition-all duration-100"></div>
+
+  <!-- Toast Notification Container (Replaces alert() cleanly) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Sticky Top Navigation Bar -->
+  <header class="sticky top-0 z-40 backdrop-blur-xl bg-white/80 dark:bg-navy-900/80 border-b border-slate-200/80 dark:border-slate-800/80 transition-colors">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16">
+        <!-- Brand -->
+        <a href="#overview" class="flex items-center gap-3 group focus:outline-none">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 via-indigo-500 to-emerald-500 p-[1px] shadow-lg shadow-cyan-500/20">
+            <div class="w-full h-full rounded-[11px] bg-white dark:bg-navy-900 flex items-center justify-center font-mono font-bold text-sm text-cyan-600 dark:text-cyan-400">
+              P5
+            </div>
+          </div>
+          <div class="leading-tight">
+            <span class="block text-sm font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-cyan-500 transition-colors">Phase 5 · Capstone Hub</span>
+            <span class="block text-[11px] font-mono text-slate-500 dark:text-slate-400">Airflow 3 · GitHub CI/CD</span>
+          </div>
+        </a>
+
+        <!-- Desktop Navigation Links -->
+        <nav aria-label="Primary Navigation" class="hidden lg:flex items-center gap-1">
+          <a href="#overview" data-nav="overview" class="nav-link px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-all">Overview</a>
+          <a href="#architecture" data-nav="architecture" class="nav-link px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-all">DAG &amp; CI</a>
+          <a href="#concepts" data-nav="concepts" class="nav-link px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-all">Concepts</a>
+          <a href="#charts" data-nav="charts" class="nav-link px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-all">Analytics</a>
+          <a href="#blueprint" data-nav="blueprint" class="nav-link px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-all">Blueprint</a>
+          <a href="#bigdata" data-nav="bigdata" class="nav-link px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-all">Big Data</a>
+          <a href="#lab" data-nav="lab" class="nav-link px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-all">Lab &amp; DoD</a>
+        </nav>
+
+        <!-- Right Controls: Theme Toggle & Mobile Hamburger -->
+        <div class="flex items-center gap-2">
+          <button id="theme-toggle" type="button" aria-label="Toggle Light/Dark Theme"
+            class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-100/80 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 hover:border-cyan-500/60 hover:text-cyan-500 transition-all">
+            <!-- Sun Icon (shown in dark mode) -->
+            <svg id="icon-sun" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <!-- Moon Icon (shown in light mode) -->
+            <svg id="icon-moon" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+
+          <button id="mobile-menu-btn" type="button" aria-label="Open Navigation Menu"
+            class="lg:hidden p-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-100/80 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Menu Drawer -->
+    <div id="mobile-menu" class="hidden lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-navy-900/95 backdrop-blur-xl px-4 py-3 space-y-1">
+      <a href="#overview" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-cyan-500/10 hover:text-cyan-500">Overview &amp; Evolution</a>
+      <a href="#architecture" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-cyan-500/10 hover:text-cyan-500">Interactive DAG &amp; CI</a>
+      <a href="#concepts" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-cyan-500/10 hover:text-cyan-500">Core Concepts Explorer</a>
+      <a href="#charts" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-cyan-500/10 hover:text-cyan-500">Charts &amp; Analytics</a>
+      <a href="#blueprint" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-cyan-500/10 hover:text-cyan-500">8-Week Roadmap &amp; Code</a>
+      <a href="#bigdata" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-cyan-500/10 hover:text-cyan-500">Big Data &amp; Databricks</a>
+      <a href="#lab" class="mobile-nav-link block px-3 py-2.5 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-cyan-500/10 hover:text-cyan-500">Break-It Lab, SOS &amp; Capstone</a>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-24 space-y-24">
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 1: HERO & PLATFORM EVOLUTION (#overview)                      -->
+    <!-- ===================================================================== -->
+    <section id="overview" class="pt-12 sm:pt-16 scroll-mt-20">
+      <div class="text-center max-w-4xl mx-auto reveal">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-mono font-semibold bg-cyan-500/10 text-cyan-600 dark:text-cyan-300 border border-cyan-500/25 mb-6">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          PRODUCTION DATA PLATFORM · WEEKS 17–24
+        </div>
+        <h1 class="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.12]">
+          Phase 5: <span class="bg-gradient-to-r from-cyan-400 via-indigo-400 to-emerald-400 bg-clip-text text-transparent">Apache Airflow Orchestration</span>, GitHub Actions CI/CD &amp; Production Capstone
+        </h1>
+        <p class="mt-5 text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-3xl mx-auto leading-relaxed">
+          Weeks 17–24 · Turning a local data pipeline into a containerized, tested, automated production data platform.
+        </p>
+
+        <!-- Primary Action Buttons -->
+        <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <a href="#architecture" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm bg-gradient-to-r from-cyan-500 to-indigo-500 hover:from-cyan-400 hover:to-indigo-400 text-white shadow-lg shadow-cyan-500/25 transition-all hover:-translate-y-0.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+            Launch DAG Simulator
+          </a>
+          <a href="#blueprint" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm bg-white/80 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:border-cyan-500/60 transition-all hover:-translate-y-0.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+            Explore Code Blueprint
+          </a>
+          <a href="#lab" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm bg-white/80 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 hover:border-emerald-500/60 transition-all hover:-translate-y-0.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+            Capstone Checklist
+          </a>
+        </div>
+      </div>
+
+      <!-- Animated KPI Stat Counters -->
+      <div class="mt-12 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 reveal">
+        <div class="rounded-2xl p-5 bg-white/75 dark:bg-slate-900/65 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 hover:border-cyan-500/50 transition-all hover:-translate-y-1 shadow-sm">
+          <div class="text-3xl font-extrabold font-mono text-cyan-600 dark:text-cyan-400">
+            <span class="kpi-counter" data-target="8">0</span>
+          </div>
+          <div class="mt-1 text-sm font-semibold text-slate-900 dark:text-white">Weeks (17–24)</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Structured Capstone Sprint</div>
+        </div>
+        <div class="rounded-2xl p-5 bg-white/75 dark:bg-slate-900/65 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 hover:border-indigo-500/50 transition-all hover:-translate-y-1 shadow-sm">
+          <div class="text-3xl font-extrabold font-mono text-indigo-600 dark:text-indigo-400">
+            <span class="kpi-counter" data-target="6">0</span>
+          </div>
+          <div class="mt-1 text-sm font-semibold text-slate-900 dark:text-white">DAG Tasks</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Parallel Fan-Out Branching</div>
+        </div>
+        <div class="rounded-2xl p-5 bg-white/75 dark:bg-slate-900/65 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 hover:border-emerald-500/50 transition-all hover:-translate-y-1 shadow-sm">
+          <div class="text-3xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400">
+            <span class="kpi-counter" data-target="37">0</span>
+          </div>
+          <div class="mt-1 text-sm font-semibold text-slate-900 dark:text-white">Pytest Tests</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">0 Skipped · Live Postgres CI</div>
+        </div>
+        <div class="rounded-2xl p-5 bg-white/75 dark:bg-slate-900/65 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 hover:border-orange-500/50 transition-all hover:-translate-y-1 shadow-sm">
+          <div class="text-3xl font-extrabold font-mono text-orange-600 dark:text-orange-400">
+            <span class="kpi-counter" data-target="44">0</span>
+          </div>
+          <div class="mt-1 text-sm font-semibold text-slate-900 dark:text-white">dbt Build Nodes</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">34 Tests · 8 Models · 1 Seed · 1 Snap</div>
+        </div>
+        <div class="col-span-2 md:col-span-1 rounded-2xl p-5 bg-white/75 dark:bg-slate-900/65 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 hover:border-cyan-500/50 transition-all hover:-translate-y-1 shadow-sm">
+          <div class="text-3xl font-extrabold font-mono text-cyan-600 dark:text-cyan-300">
+            <span class="kpi-counter" data-target="5">0</span>
+          </div>
+          <div class="mt-1 text-sm font-semibold text-slate-900 dark:text-white">CI Quality Gates</div>
+          <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Ruff · Format · Mypy · Pytest · dbt</div>
+        </div>
+      </div>
+
+      <!-- Journey Across Phases 1–5 Interactive Stepper -->
+      <div class="mt-14 reveal">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
+          <div>
+            <span class="text-xs font-mono uppercase tracking-wider text-cyan-600 dark:text-cyan-400 font-semibold">Platform Evolution</span>
+            <h2 class="text-2xl font-bold text-slate-900 dark:text-white mt-1">Journey Across Phases 1–5</h2>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Click any phase card to inspect its engineering layer</p>
+        </div>
+
+        <div id="phase-stepper" class="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <!-- Populated dynamically by JS for interactive selection -->
+        </div>
+
+        <!-- Active Phase Detail Banner -->
+        <div id="phase-detail-panel" class="mt-4 rounded-2xl p-5 bg-white/80 dark:bg-slate-900/70 backdrop-blur-md border border-cyan-500/30 shadow-sm transition-all">
+        </div>
+      </div>
+
+      <!-- Two Production Gaps Solved Callout Cards -->
+      <div class="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-6 reveal">
+        <div class="rounded-2xl p-6 bg-gradient-to-br from-cyan-500/10 via-white/80 to-white/60 dark:from-cyan-500/10 dark:via-slate-900/80 dark:to-slate-900/60 border border-cyan-500/30 backdrop-blur-md hover:-translate-y-1 transition-all">
+          <div class="flex items-center gap-3 mb-3">
+            <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-cyan-500/20 text-cyan-700 dark:text-cyan-300">GAP #1 SOLVED</span>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white">Eliminating Manual Runs with Airflow 3</h3>
+          </div>
+          <p class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            Previously, a human had to trigger commands daily—if you went on vacation, data stopped updating. With <strong class="text-slate-900 dark:text-white">Apache Airflow 3</strong>, pipelines run automatically at <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-cyan-600 dark:text-cyan-300">06:00 UTC</code>, track dependencies visually, retry transient failures automatically, and isolate errors so you can re-run just <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-orange-600 dark:text-orange-300">dbt_build</code> without re-downloading from the API.
+          </p>
+        </div>
+
+        <div class="rounded-2xl p-6 bg-gradient-to-br from-emerald-500/10 via-white/80 to-white/60 dark:from-emerald-500/10 dark:via-slate-900/80 dark:to-slate-900/60 border border-emerald-500/30 backdrop-blur-md hover:-translate-y-1 transition-all">
+          <div class="flex items-center gap-3 mb-3">
+            <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">GAP #2 SOLVED</span>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white">Preventing Broken Merges with GitHub Actions</h3>
+          </div>
+          <p class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            Previously, nothing stopped broken code from reaching <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-emerald-600 dark:text-emerald-300">main</code>. Now every <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800">git push</code> or Pull Request boots a clean Ubuntu runner with locked <code class="font-mono text-xs">uv</code> dependencies, runs Ruff, strict mypy, all 37 pytest tests (with a live <code class="font-mono text-xs">postgres:16</code> container), and builds all 44 dbt nodes before merge.
+          </p>
+        </div>
+      </div>
+
+      <!-- Why Employers Care Strip -->
+      <div class="mt-6 rounded-2xl p-4 sm:p-5 bg-indigo-500/10 border border-indigo-500/25 flex flex-col sm:flex-row items-start sm:items-center gap-3 reveal">
+        <div class="shrink-0 w-10 h-10 rounded-xl bg-indigo-500/20 text-indigo-600 dark:text-indigo-300 flex items-center justify-center font-bold text-lg">★</div>
+        <p class="text-sm text-slate-700 dark:text-slate-200">
+          <strong class="text-indigo-700 dark:text-indigo-300">Why Employers Care:</strong> "Airflow + Docker + CI/CD" is what turns a data analyst or hobbyist coder into a Data Engineer. Showing a green GitHub Actions badge alongside an all-green multi-branch Airflow DAG is one of the strongest signals in a technical interview.
+        </p>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 2: INTERACTIVE PIPELINE & CI/CD VISUALIZER (#architecture)    -->
+    <!-- ===================================================================== -->
+    <section id="architecture" class="scroll-mt-24 space-y-10">
+      <div class="reveal">
+        <span class="text-xs font-mono uppercase tracking-wider text-cyan-600 dark:text-cyan-400 font-semibold">Live Interactive Simulation</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">Apache Airflow 3 DAG &amp; GitHub Actions CI Visualizer</h2>
+        <p class="text-sm sm:text-base text-slate-600 dark:text-slate-300 mt-2 max-w-3xl">
+          Click any task box to inspect its operator, command, and inputs/outputs, or trigger a live simulation to watch parallel fan-out and failure isolation in action.
+        </p>
+      </div>
+
+      <!-- PART A: APACHE AIRFLOW 3 DAG VISUALIZER -->
+      <div class="rounded-3xl p-5 sm:p-7 bg-white/80 dark:bg-slate-900/70 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800 shadow-xl reveal">
+        <!-- DAG Header & Simulation Controls -->
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-mono font-bold text-base sm:text-lg text-slate-900 dark:text-white">weather_platform_daily</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30">0 6 * * * (06:00 UTC)</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300">catchup=False</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300">max_active_runs=1</span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">TaskFlow API (<code class="font-mono">@dag</code>, <code class="font-mono">@task</code> + XCom) combined with isolated <code class="font-mono">BashOperator</code> tasks in <code class="font-mono">/opt/project-venv</code></p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-sim-daily" type="button" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-500/20 transition-all cursor-pointer">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              Simulate Daily Run
+            </button>
+            <button id="btn-sim-fail" type="button" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-md shadow-amber-500/20 transition-all cursor-pointer">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              Simulate Failure &amp; Retry
+            </button>
+            <button id="btn-sim-reset" type="button" class="px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer">
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <!-- DAG Graph Visual Canvas -->
+        <div class="mt-6 overflow-x-auto pb-2 custom-scroll">
+          <div class="min-w-[820px] grid grid-cols-12 items-center gap-3 py-4 px-2">
+            <!-- Step 1: choose_target_date -->
+            <div class="col-span-2">
+              <button type="button" data-dag-node="choose_target_date"
+                class="dag-node w-full text-left p-3.5 rounded-2xl border-2 border-cyan-500/50 bg-slate-50 dark:bg-navy-800/90 hover:border-cyan-400 transition-all shadow-sm cursor-pointer">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-700 dark:text-cyan-300">@task</span>
+                  <span data-status-dot="choose_target_date" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                </div>
+                <div class="font-mono text-xs font-bold text-slate-900 dark:text-white break-words">choose_target_date</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Resolve ds → XCom</div>
+              </button>
+            </div>
+
+            <!-- Arrow 1->2 -->
+            <div class="col-span-1 flex justify-center">
+              <div id="edge-1" class="w-full flex items-center">
+                <div class="h-0.5 flex-1 bg-slate-300 dark:bg-slate-700 transition-colors duration-300 edge-line"></div>
+                <span class="text-slate-400 dark:text-slate-600 text-xs font-mono edge-arrow">▶</span>
+              </div>
+            </div>
+
+            <!-- Step 2: ingest_to_lake -->
+            <div class="col-span-2">
+              <button type="button" data-dag-node="ingest_to_lake"
+                class="dag-node w-full text-left p-3.5 rounded-2xl border-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-navy-800/90 hover:border-cyan-400 transition-all shadow-sm cursor-pointer">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">Bash</span>
+                  <span data-status-dot="ingest_to_lake" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                </div>
+                <div class="font-mono text-xs font-bold text-slate-900 dark:text-white">ingest_to_lake</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">API → MinIO Lake</div>
+              </button>
+            </div>
+
+            <!-- Parallel Fan-Out Fork Connector -->
+            <div class="col-span-1 flex flex-col items-center justify-center h-36 relative">
+              <svg class="w-full h-full text-slate-300 dark:text-slate-700" viewBox="0 0 60 140" fill="none" preserveAspectRatio="none">
+                <path id="edge-fork-top" d="M 0 70 C 28 70, 28 30, 56 30" stroke="currentColor" stroke-width="2.5" class="transition-colors duration-300"/>
+                <path id="edge-fork-bottom" d="M 0 70 C 28 70, 28 110, 56 110" stroke="currentColor" stroke-width="2.5" class="transition-colors duration-300"/>
+              </svg>
+              <span class="absolute -bottom-3 text-[9px] font-mono uppercase tracking-wider text-cyan-600 dark:text-cyan-400 bg-white dark:bg-slate-900 px-1.5 rounded">Parallel</span>
+            </div>
+
+            <!-- Parallel Branches Column (Steps 3, 4, 5) -->
+            <div class="col-span-6 space-y-5">
+              <!-- Top Parallel Branch: load_postgres -->
+              <div class="grid grid-cols-12 items-center gap-2">
+                <div class="col-span-4">
+                  <button type="button" data-dag-node="load_postgres"
+                    class="dag-node w-full text-left p-3.5 rounded-2xl border-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-navy-800/90 hover:border-cyan-400 transition-all shadow-sm cursor-pointer">
+                    <div class="flex items-center justify-between mb-1.5">
+                      <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">Bash</span>
+                      <span data-status-dot="load_postgres" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                    </div>
+                    <div class="font-mono text-xs font-bold text-slate-900 dark:text-white">load_postgres</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">MinIO → Postgres Star</div>
+                  </button>
+                </div>
+                <div class="col-span-8 pl-2">
+                  <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+                    Runs concurrently with load_warehouse · Updates SCD2 + Fact table
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bottom Parallel Branch: load_warehouse -> dbt_build -> dbt_source_freshness -->
+              <div class="grid grid-cols-12 items-center gap-1.5">
+                <div class="col-span-4">
+                  <button type="button" data-dag-node="load_warehouse"
+                    class="dag-node w-full text-left p-3.5 rounded-2xl border-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-navy-800/90 hover:border-cyan-400 transition-all shadow-sm cursor-pointer">
+                    <div class="flex items-center justify-between mb-1.5">
+                      <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">Bash</span>
+                      <span data-status-dot="load_warehouse" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                    </div>
+                    <div class="font-mono text-xs font-bold text-slate-900 dark:text-white">load_warehouse</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">DuckDB / BigQuery Raw</div>
+                  </button>
+                </div>
+
+                <div class="col-span-1 flex justify-center">
+                  <div id="edge-wh-dbt" class="w-full flex items-center">
+                    <div class="h-0.5 flex-1 bg-slate-300 dark:bg-slate-700 edge-line transition-colors"></div>
+                    <span class="text-slate-400 dark:text-slate-600 text-[10px] edge-arrow">▶</span>
+                  </div>
+                </div>
+
+                <div class="col-span-3">
+                  <button type="button" data-dag-node="dbt_build"
+                    class="dag-node w-full text-left p-3.5 rounded-2xl border-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-navy-800/90 hover:border-orange-400 transition-all shadow-sm cursor-pointer">
+                    <div class="flex items-center justify-between mb-1.5">
+                      <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-700 dark:text-orange-300">dbt</span>
+                      <span data-status-dot="dbt_build" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                    </div>
+                    <div class="font-mono text-xs font-bold text-slate-900 dark:text-white">dbt_build</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">44 Nodes · 34 Tests</div>
+                  </button>
+                </div>
+
+                <div class="col-span-1 flex justify-center">
+                  <div id="edge-dbt-fresh" class="w-full flex items-center">
+                    <div class="h-0.5 flex-1 bg-slate-300 dark:bg-slate-700 edge-line transition-colors"></div>
+                    <span class="text-slate-400 dark:text-slate-600 text-[10px] edge-arrow">▶</span>
+                  </div>
+                </div>
+
+                <div class="col-span-3">
+                  <button type="button" data-dag-node="dbt_source_freshness"
+                    class="dag-node w-full text-left p-3.5 rounded-2xl border-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-navy-800/90 hover:border-orange-400 transition-all shadow-sm cursor-pointer">
+                    <div class="flex items-center justify-between mb-1.5">
+                      <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-700 dark:text-orange-300">dbt</span>
+                      <span data-status-dot="dbt_source_freshness" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                    </div>
+                    <div class="font-mono text-xs font-bold text-slate-900 dark:text-white leading-tight">dbt_source_freshness</div>
+                    <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Verify Fresh Raw</div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="mt-2 flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800 pt-3">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span> Idle</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span> Running</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Success</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Failed</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Up for Retry</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-orange-500/70"></span> Upstream Failed (Skipped)</span>
+        </div>
+
+        <!-- Split Panel: Selected Task Inspector + Live Mini Log Console -->
+        <div class="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Task Inspector -->
+          <div id="dag-inspector" class="lg:col-span-7 rounded-2xl p-5 bg-slate-100/80 dark:bg-navy-950/75 border border-slate-200 dark:border-slate-800">
+            <!-- Populated by JS -->
+          </div>
+
+          <!-- Live Mini Execution Log Console -->
+          <div class="lg:col-span-5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col overflow-hidden">
+            <div class="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                <span class="ml-1 font-mono text-xs text-slate-400">airflow-scheduler · live logs</span>
+              </div>
+              <span id="sim-status-badge" class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-300">Ready</span>
+            </div>
+            <div id="dag-console" class="p-4 font-mono text-xs text-slate-300 h-56 overflow-y-auto space-y-1.5 custom-scroll">
+              <div class="text-slate-500">$ airflow dags list → weather_platform_daily (paused=False)</div>
+              <div class="text-cyan-400">Ready. Click "Simulate Daily Run" or "Simulate Failure &amp; Retry".</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PART B: INTERACTIVE GITHUB ACTIONS CI FLOW -->
+      <div class="rounded-3xl p-5 sm:p-7 bg-white/80 dark:bg-slate-900/70 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800 shadow-xl reveal">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-mono font-bold text-base sm:text-lg text-slate-900 dark:text-white">.github/workflows/ci.yml</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">on: push [main], pull_request</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-mono bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">ubuntu-latest · postgres:16</span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Click any CI stage below to inspect the quality gate, or simulate a green Pull Request run.</p>
+          </div>
+          <button id="btn-sim-ci" type="button" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-500/20 transition-all cursor-pointer self-start sm:self-auto">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            Simulate CI Run
+          </button>
+        </div>
+
+        <!-- Horizontal Scrollable CI Stages -->
+        <div id="ci-stages-container" class="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+
+        <!-- CI Stage Detail Panel -->
+        <div id="ci-stage-detail" class="mt-5 rounded-2xl p-4 sm:p-5 bg-slate-100/80 dark:bg-navy-950/75 border border-slate-200 dark:border-slate-800">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 3: CORE CONCEPTS EXPLORER (#concepts)                         -->
+    <!-- ===================================================================== -->
+    <section id="concepts" class="scroll-mt-24">
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 reveal">
+        <div>
+          <span class="text-xs font-mono uppercase tracking-wider text-indigo-600 dark:text-indigo-400 font-semibold">Plain-English Engineering Glossary</span>
+          <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">Core Concepts Explorer</h2>
+          <p class="text-sm text-slate-600 dark:text-slate-300 mt-1">Filter every foundational concept across Weeks 17–24.</p>
+        </div>
+        <div class="text-xs font-mono text-slate-500 dark:text-slate-400">
+          Showing <span id="concept-count" class="font-bold text-cyan-600 dark:text-cyan-400">22</span> concepts
+        </div>
+      </div>
+
+      <!-- Filter Pills -->
+      <div id="concept-filters" class="mt-6 flex flex-wrap gap-2 reveal">
+        <button type="button" data-filter="all" class="concept-pill px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer bg-cyan-600 text-white shadow-md shadow-cyan-500/20">All (22)</button>
+        <button type="button" data-filter="w17-18" class="concept-pill px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-cyan-500/50">Weeks 17–18: Airflow</button>
+        <button type="button" data-filter="w19-20" class="concept-pill px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-indigo-500/50">Weeks 19–20: Docker &amp; Stack</button>
+        <button type="button" data-filter="w21-22" class="concept-pill px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-emerald-500/50">Weeks 21–22: GitHub Actions CI/CD</button>
+        <button type="button" data-filter="w23-24" class="concept-pill px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-orange-500/50">Weeks 23–24: Big Data &amp; Portfolio</button>
+      </div>
+
+      <!-- Concept Cards Grid -->
+      <div id="concepts-grid" class="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 reveal">
+        <!-- Populated dynamically by JS -->
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 4: CHARTS & ANALYTICS (#charts)                               -->
+    <!-- ===================================================================== -->
+    <section id="charts" class="scroll-mt-24">
+      <div class="reveal">
+        <span class="text-xs font-mono uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-semibold">Quantitative Breakdown</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">Platform Testing, Architecture &amp; Resource Analytics</h2>
+        <p class="text-sm text-slate-600 dark:text-slate-300 mt-1">Interactive Chart.js visualizations illustrating quality coverage, big-data trade-offs, and Docker resource efficiency.</p>
+      </div>
+
+      <div class="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-6 reveal">
+        <!-- Chart 1: dbt 44-Node & Pytest 37-Test Composition -->
+        <div class="rounded-3xl p-6 bg-white/80 dark:bg-slate-900/70 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 flex flex-col justify-between shadow-lg">
+          <div>
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-base font-bold text-slate-900 dark:text-white">Testing &amp; Build Composition</h3>
+                <p id="chart1-subtitle" class="text-xs text-slate-500 dark:text-slate-400">44 dbt Build Nodes (PASS=44, WARN=0, ERR=0)</p>
+              </div>
+              <div class="flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200 dark:border-slate-700">
+                <button type="button" id="toggle-dbt-chart" class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-orange-500 text-white transition-all cursor-pointer">dbt (44)</button>
+                <button type="button" id="toggle-pytest-chart" class="px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300 transition-all cursor-pointer">Pytest (37)</button>
+              </div>
+            </div>
+            <div class="relative h-64 w-full mt-2">
+              <canvas id="chart-composition"></canvas>
+            </div>
+          </div>
+          <p class="mt-4 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800 pt-3">
+            Every push validates <strong class="text-slate-800 dark:text-slate-200">81 automated checks</strong> across Python unit/integration/DAG tests (37) and dbt Core nodes (44).
+          </p>
+        </div>
+
+        <!-- Chart 2: Architecture Decision Radar -->
+        <div class="rounded-3xl p-6 bg-white/80 dark:bg-slate-900/70 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 flex flex-col justify-between shadow-lg">
+          <div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white">Architecture Decision Radar</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">Batch Lake vs. Spark/Databricks vs. Kafka Streaming</p>
+            <div class="relative h-64 w-full">
+              <canvas id="chart-radar"></canvas>
+            </div>
+          </div>
+          <p class="mt-4 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800 pt-3">
+            90% of company tables fit single-node DuckDB/BigQuery—adopt Spark for multi-TB distributed joins or Kafka for second-level latency.
+          </p>
+        </div>
+
+        <!-- Chart 3: LocalExecutor vs. CeleryExecutor Footprint -->
+        <div class="rounded-3xl p-6 bg-white/80 dark:bg-slate-900/70 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 flex flex-col justify-between shadow-lg">
+          <div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white">LocalExecutor vs. Celery Footprint</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">Lightweight single-machine Airflow 3 Docker profile</p>
+            <div class="relative h-64 w-full">
+              <canvas id="chart-executor"></canvas>
+            </div>
+          </div>
+          <p class="mt-4 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800 pt-3">
+            <strong class="text-cyan-600 dark:text-cyan-400">LocalExecutor</strong> eliminates Redis &amp; Celery workers, cutting RAM from 4–6 GB down to ~1.8 GB with only 4 long-running containers.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 5: 8-WEEK ROADMAP & CODE BLUEPRINT (#blueprint)               -->
+    <!-- ===================================================================== -->
+    <section id="blueprint" class="scroll-mt-24 space-y-12">
+      <div class="reveal">
+        <span class="text-xs font-mono uppercase tracking-wider text-orange-600 dark:text-orange-400 font-semibold">Implementation Guide · Steps 1–12</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">8-Week Execution Roadmap &amp; Code Blueprint</h2>
+        <p class="text-sm text-slate-600 dark:text-slate-300 mt-1">Step through Weeks 17–24 and inspect or copy every production configuration file.</p>
+      </div>
+
+      <!-- Week-by-Week Interactive Accordion Cards (Weeks 17–24) -->
+      <div class="reveal">
+        <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+          <span class="w-2 h-6 rounded-full bg-cyan-500"></span>
+          Week-by-Week Plan (Weeks 17–24)
+        </h3>
+        <div id="roadmap-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+      <!-- Tabbed Code Blueprint Viewer -->
+      <div class="rounded-3xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl reveal">
+        <!-- File Tabs Bar -->
+        <div class="bg-slate-900/95 border-b border-slate-800 px-3 pt-3 flex flex-wrap items-center justify-between gap-2">
+          <div id="code-tabs" class="flex flex-wrap gap-1.5">
+            <!-- Populated dynamically by JS -->
+          </div>
+          <button id="btn-copy-code" type="button" class="mb-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-slate-800 hover:bg-cyan-600 text-slate-200 hover:text-white border border-slate-700 transition-all cursor-pointer">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+            <span>Copy Code</span>
+          </button>
+        </div>
+
+        <!-- Code File Metadata & Highlighted Body -->
+        <div class="px-5 py-2.5 bg-slate-900/50 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
+          <span id="code-filepath" class="text-cyan-400">airflow/dags/weather_platform_dag.py</span>
+          <span id="code-step-badge" class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">Week 18 · Step 3</span>
+        </div>
+
+        <pre class="p-5 overflow-x-auto text-xs sm:text-[13px] leading-relaxed font-mono text-slate-200 max-h-[460px] custom-scroll"><code id="code-viewer-content"></code></pre>
+
+        <!-- Key Engineering Takeaway Bar below code -->
+        <div id="code-notes" class="px-5 py-4 bg-slate-900/90 border-t border-slate-800 text-xs sm:text-sm text-slate-300">
+        </div>
+      </div>
+
+      <!-- Curated Learning Resources -->
+      <div class="reveal">
+        <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+          <span class="w-2 h-6 rounded-full bg-indigo-500"></span>
+          Where to Learn · Curated References
+        </h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div class="rounded-2xl p-4 bg-white/80 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-800 hover:border-cyan-500/50 transition-all">
+            <span class="text-[11px] font-mono text-cyan-600 dark:text-cyan-400">WEEKS 17–20</span>
+            <h4 class="font-bold text-sm text-slate-900 dark:text-white mt-1">Apache Airflow Official Docs</h4>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mt-1">Tutorial &amp; TaskFlow API (<code class="font-mono">@dag</code>, <code class="font-mono">@task</code>) plus official Running Airflow in Docker reference.</p>
+          </div>
+          <div class="rounded-2xl p-4 bg-white/80 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-800 hover:border-cyan-500/50 transition-all">
+            <span class="text-[11px] font-mono text-cyan-600 dark:text-cyan-400">WEEKS 17–20</span>
+            <h4 class="font-bold text-sm text-slate-900 dark:text-white mt-1">Astronomer Learn (Free)</h4>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mt-1">Beginner-friendly best practices on Airflow DAG authoring, task isolation, and dbt integration.</p>
+          </div>
+          <div class="rounded-2xl p-4 bg-white/80 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 transition-all">
+            <span class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">WEEKS 21–22</span>
+            <h4 class="font-bold text-sm text-slate-900 dark:text-white mt-1">GitHub Actions Quickstart &amp; Python</h4>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mt-1">Official workflow syntax, service containers, branch protection rulesets, and CI status badges.</p>
+          </div>
+          <div class="rounded-2xl p-4 bg-white/80 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 transition-all">
+            <span class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">WEEKS 21–22</span>
+            <h4 class="font-bold text-sm text-slate-900 dark:text-white mt-1">Astral uv in GitHub Actions</h4>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mt-1">Fast cached Python 3.12 environments using <code class="font-mono">astral-sh/setup-uv@v5</code> and <code class="font-mono">uv sync --frozen</code>.</p>
+          </div>
+          <div class="rounded-2xl p-4 bg-white/80 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/50 transition-all">
+            <span class="text-[11px] font-mono text-indigo-600 dark:text-indigo-400">WEEKS 17–23 · MAX 45 MIN/DAY</span>
+            <h4 class="font-bold text-sm text-slate-900 dark:text-white mt-1">DataCamp Drills &amp; Databricks Track</h4>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mt-1">Introduction to Apache Airflow in Python, GitHub Concepts, and Associate Data Engineer in Databricks (PySpark).</p>
+          </div>
+          <div class="rounded-2xl p-4 bg-white/80 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 transition-all">
+            <span class="text-[11px] font-mono text-orange-600 dark:text-orange-400">WEEKS 17–22</span>
+            <h4 class="font-bold text-sm text-slate-900 dark:text-white mt-1">DE Book &amp; Design Patterns</h4>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mt-1">Ch. 9 (Ingestion &amp; Orchestration), Ch. 10 (Security, CI/CD, Observability), plus Idempotency &amp; Backfill Patterns.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 6: BIG DATA DECISION MATRIX & DATABRICKS MAPPING (#bigdata)   -->
+    <!-- ===================================================================== -->
+    <section id="bigdata" class="scroll-mt-24 space-y-10">
+      <div class="reveal">
+        <span class="text-xs font-mono uppercase tracking-wider text-indigo-600 dark:text-indigo-400 font-semibold">Week 23 · Architecture Trade-offs</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">Big Data Decision Matrix &amp; Databricks 1-to-1 Mapping</h2>
+        <p class="text-sm text-slate-600 dark:text-slate-300 mt-1 max-w-3xl">
+          How to answer the classic interview question: <em>"When would you switch from DuckDB/Postgres/BigQuery to Apache Spark or Kafka Streaming?"</em>
+        </p>
+      </div>
+
+      <!-- Responsive Decision Matrix Table -->
+      <div class="rounded-3xl overflow-hidden bg-white/80 dark:bg-slate-900/70 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-lg reveal">
+        <div class="overflow-x-auto custom-scroll">
+          <table class="w-full text-left border-collapse min-w-[680px]">
+            <thead>
+              <tr class="bg-slate-100/90 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 text-xs font-mono uppercase tracking-wider">
+                <th class="py-4 px-5 text-slate-500 dark:text-slate-400 w-36">Dimension</th>
+                <th class="py-4 px-5 text-cyan-700 dark:text-cyan-300">What We Built (Batch + Lake + DuckDB/BigQuery)</th>
+                <th class="py-4 px-5 text-orange-700 dark:text-orange-300">Apache Spark / Databricks</th>
+                <th class="py-4 px-5 text-indigo-700 dark:text-indigo-300">Kafka + Streaming (Flink / SSS)</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                <td class="py-4 px-5 font-semibold text-slate-900 dark:text-white">Data Volume</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Megabytes to a few terabytes</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Tens of terabytes to petabytes, or complex multi-TB joins/ML exceeding one machine</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Continuous high-velocity event streams</td>
+              </tr>
+              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                <td class="py-4 px-5 font-semibold text-slate-900 dark:text-white">Latency Needed</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Hourly or daily (batch)</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Hourly or daily (distributed batch)</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Seconds to a few minutes (fraud detection, live surge pricing, real-time alerts)</td>
+              </tr>
+              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                <td class="py-4 px-5 font-semibold text-slate-900 dark:text-white">How It Works</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Single-node Arrow/DuckDB + serverless cloud warehouse SQL</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">A Driver splits work into tasks across many Executor machines; data is partitioned in memory</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Producers write events to Kafka topics; stream processors handle continuous events or micro-batches</td>
+              </tr>
+              <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                <td class="py-4 px-5 font-semibold text-rose-600 dark:text-rose-400">Biggest Cost Trap</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Scanning unpartitioned tables (<code class="font-mono text-xs bg-slate-200/70 dark:bg-slate-800 px-1 rounded">SELECT *</code> in BigQuery)</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Shuffles (<code class="font-mono text-xs">groupBy</code>, <code class="font-mono text-xs">join</code>, <code class="font-mono text-xs">distinct</code> moving data over network) &amp; small files</td>
+                <td class="py-4 px-5 text-slate-600 dark:text-slate-300">Always-on 24/7 compute + handling late/out-of-order events (watermarks)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 1-to-1 Databricks Mapping Cards -->
+      <div class="reveal">
+        <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+          <span class="w-2 h-6 rounded-full bg-orange-500"></span>
+          1-to-1 Architecture Mapping to Databricks
+        </h3>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div class="rounded-2xl p-5 bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 transition-all hover:-translate-y-1">
+            <div class="text-xs font-mono font-semibold text-cyan-600 dark:text-cyan-400">OUR STACK</div>
+            <div class="font-bold text-sm text-slate-900 dark:text-white mt-1">MinIO Bronze/Silver Parquet + dbt Marts</div>
+            <div class="my-3 flex items-center gap-2 text-orange-500 font-mono text-xs">
+              <span class="h-px flex-1 bg-orange-500/40"></span>
+              <span>MAPS 1:1 TO</span>
+              <span class="h-px flex-1 bg-orange-500/40"></span>
+            </div>
+            <div class="text-xs font-mono font-semibold text-orange-600 dark:text-orange-400">DATABRICKS EQUIVALENT</div>
+            <div class="font-bold text-sm text-slate-900 dark:text-white mt-1">Medallion Architecture (Bronze → Silver → Gold)</div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Backed by Delta Lake or Apache Iceberg open table formats.</p>
+          </div>
+
+          <div class="rounded-2xl p-5 bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 transition-all hover:-translate-y-1">
+            <div class="text-xs font-mono font-semibold text-cyan-600 dark:text-cyan-400">OUR STACK</div>
+            <div class="font-bold text-sm font-mono text-slate-900 dark:text-white mt-1 break-all">existing_data_behavior="delete_matching"</div>
+            <div class="my-3 flex items-center gap-2 text-orange-500 font-mono text-xs">
+              <span class="h-px flex-1 bg-orange-500/40"></span>
+              <span>MAPS 1:1 TO</span>
+              <span class="h-px flex-1 bg-orange-500/40"></span>
+            </div>
+            <div class="text-xs font-mono font-semibold text-orange-600 dark:text-orange-400">DATABRICKS EQUIVALENT</div>
+            <div class="font-bold text-sm font-mono text-slate-900 dark:text-white mt-1">INSERT OVERWRITE / MERGE INTO</div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Idempotent partition overwrites and atomic upserts in Delta/Iceberg.</p>
+          </div>
+
+          <div class="rounded-2xl p-5 bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 transition-all hover:-translate-y-1">
+            <div class="text-xs font-mono font-semibold text-cyan-600 dark:text-cyan-400">OUR STACK</div>
+            <div class="font-bold text-sm text-slate-900 dark:text-white mt-1">Apache Airflow 3 DAG (<code class="font-mono text-xs">weather_platform_daily</code>)</div>
+            <div class="my-3 flex items-center gap-2 text-orange-500 font-mono text-xs">
+              <span class="h-px flex-1 bg-orange-500/40"></span>
+              <span>MAPS 1:1 TO</span>
+              <span class="h-px flex-1 bg-orange-500/40"></span>
+            </div>
+            <div class="text-xs font-mono font-semibold text-orange-600 dark:text-orange-400">DATABRICKS EQUIVALENT</div>
+            <div class="font-bold text-sm text-slate-900 dark:text-white mt-1">Databricks Lakeflow Jobs / Workflows</div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Multi-task orchestration with parallel branches, retries, and parameters.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 7: BREAK-IT LAB, SOS & CAPSTONE READINESS (#lab)              -->
+    <!-- ===================================================================== -->
+    <section id="lab" class="scroll-mt-24 space-y-12">
+      <div class="reveal">
+        <span class="text-xs font-mono uppercase tracking-wider text-rose-500 dark:text-rose-400 font-semibold">Hands-On Resilience &amp; Readiness</span>
+        <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white mt-1">Break It on Purpose Lab, Troubleshooting &amp; Capstone Polish</h2>
+      </div>
+
+      <!-- 1. Break It on Purpose (5 Interactive Click-to-Reveal Cards) -->
+      <div class="reveal">
+        <div class="flex items-center justify-between flex-wrap gap-2 mb-4">
+          <h3 class="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <span class="w-2 h-6 rounded-full bg-rose-500"></span>
+            Break It on Purpose · 5 Controlled Failure Experiments
+          </h3>
+          <button id="btn-reveal-all-labs" type="button" class="text-xs font-mono text-cyan-600 dark:text-cyan-400 hover:underline cursor-pointer">Reveal / Hide All</button>
+        </div>
+        <div id="break-lab-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+      <!-- 2. SOS Troubleshooting Accordion -->
+      <div class="reveal">
+        <h3 class="text-lg font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+          <span class="w-2 h-6 rounded-full bg-amber-500"></span>
+          SOS Troubleshooting Playbook (6 Common Issues)
+        </h3>
+        <div id="sos-accordion" class="space-y-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+      <!-- 3. Interactive Definition of Done Checklist -->
+      <div class="rounded-3xl p-6 sm:p-7 bg-white/80 dark:bg-slate-900/70 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-xl reveal">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 class="text-lg font-bold text-slate-900 dark:text-white">Definition of Done · Phase 5 &amp; Whole Project</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Track your capstone completion interactively (saved automatically in your browser).</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <span id="dod-percent" class="font-mono font-bold text-xl text-emerald-600 dark:text-emerald-400">0%</span>
+            <button id="btn-reset-dod" type="button" class="text-xs font-mono text-slate-500 hover:text-rose-400 cursor-pointer">Reset</button>
+          </div>
+        </div>
+
+        <!-- Animated Completion Progress Bar -->
+        <div class="mt-4 h-3 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+          <div id="dod-progress-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-cyan-500 via-indigo-500 to-emerald-500 transition-all duration-500"></div>
+        </div>
+
+        <!-- Celebratory Banner at 100% -->
+        <div id="dod-celebration" class="hidden mt-4 p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-sm font-semibold flex items-center gap-3">
+          <span class="text-2xl">🎉</span>
+          <span>Production Capstone Complete! You have built a tested, containerized, cloud-ready, dbt-modeled, Airflow-orchestrated, CI/CD-verified Data Engineering platform from scratch.</span>
+        </div>
+
+        <!-- 7 Checkboxes -->
+        <div id="dod-list" class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </div>
+
+      <!-- 4. Capstone README Structure & Interview Talking Points -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 reveal">
+        <!-- 5-Step README.md Structure -->
+        <div class="lg:col-span-5 rounded-3xl p-6 bg-white/80 dark:bg-slate-900/70 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-lg">
+          <span class="text-xs font-mono text-indigo-600 dark:text-indigo-400 font-semibold">WEEK 24 · STEP 12</span>
+          <h3 class="text-lg font-bold text-slate-900 dark:text-white mt-1">Capstone README.md Structure</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">Recruiters spend 60–90 seconds scanning. Order your front door like this:</p>
+          <ol class="space-y-3 text-sm">
+            <li class="flex gap-3">
+              <span class="shrink-0 w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono text-xs font-bold flex items-center justify-center">1</span>
+              <span class="text-slate-700 dark:text-slate-300"><strong class="text-slate-900 dark:text-white">Title + Green CI Badge</strong> + 2-sentence platform summary.</span>
+            </li>
+            <li class="flex gap-3">
+              <span class="shrink-0 w-6 h-6 rounded-lg bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 font-mono text-xs font-bold flex items-center justify-center">2</span>
+              <span class="text-slate-700 dark:text-slate-300"><strong class="text-slate-900 dark:text-white">End-to-End Architecture Diagram</strong> (Mermaid diagram).</span>
+            </li>
+            <li class="flex gap-3">
+              <span class="shrink-0 w-6 h-6 rounded-lg bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-mono text-xs font-bold flex items-center justify-center">3</span>
+              <span class="text-slate-700 dark:text-slate-300"><strong class="text-slate-900 dark:text-white">Key Engineering Highlights</strong> (Pydantic v2 + tenacity, MinIO Medallion Lake, Kimball SCD2 + dbt 34 tests, Airflow 3 isolated venv, GitHub Actions CI).</span>
+            </li>
+            <li class="flex gap-3">
+              <span class="shrink-0 w-6 h-6 rounded-lg bg-orange-500/20 text-orange-700 dark:text-orange-300 font-mono text-xs font-bold flex items-center justify-center">4</span>
+              <span class="text-slate-700 dark:text-slate-300"><strong class="text-slate-900 dark:text-white">4 Portfolio Screenshots</strong> (<code class="font-mono text-xs">docs/screenshots/</code>): all-green Airflow Graph, dbt Lineage Graph, MinIO Hive partitions, sample analytical query output.</span>
+            </li>
+            <li class="flex gap-3">
+              <span class="shrink-0 w-6 h-6 rounded-lg bg-slate-500/20 text-slate-700 dark:text-slate-300 font-mono text-xs font-bold flex items-center justify-center">5</span>
+              <span class="text-slate-700 dark:text-slate-300"><strong class="text-slate-900 dark:text-white">3-Command Quickstart</strong> so any interviewer can clone and run locally in 2 minutes.</span>
+            </li>
+          </ol>
+        </div>
+
+        <!-- Polished Interview Talking Points Script -->
+        <div class="lg:col-span-7 rounded-3xl p-6 bg-gradient-to-br from-indigo-500/10 via-white/90 to-cyan-500/10 dark:from-indigo-500/15 dark:via-slate-900/90 dark:to-cyan-500/10 border border-indigo-500/30 shadow-lg flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <span class="text-xs font-mono text-cyan-600 dark:text-cyan-400 font-semibold">INTERVIEW READY · STAR STORY</span>
+                <h3 class="text-lg font-bold text-slate-900 dark:text-white mt-0.5">Interview Talking Points Script</h3>
+              </div>
+              <button id="btn-copy-pitch" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-mono font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-500/20 transition-all cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                Copy Pitch
+              </button>
+            </div>
+
+            <blockquote id="interview-pitch-text" class="mt-4 p-5 rounded-2xl bg-white/80 dark:bg-navy-950/75 border border-slate-200 dark:border-slate-800 text-sm sm:text-[15px] leading-relaxed text-slate-700 dark:text-slate-200 italic">
+              "I orchestrated the platform with Apache Airflow 3 in Docker using LocalExecutor. To avoid dependency conflicts between Airflow and my project's packages—especially dbt and Pydantic—I extended the Airflow image with a multi-environment setup where uv installs the pipeline and dbt into an isolated /opt/project-venv from my lockfile. The daily DAG uses a TaskFlow @task to resolve the logical date and pass it via XCom to BashOperator tasks: it ingests to the MinIO Parquet lake first, fans out in parallel to load both the PostgreSQL star schema and the analytical warehouse raw layer, and then runs dbt build (8 models, seed, SCD2 snapshot, and 34 data tests) followed by dbt source freshness. Every stage is idempotent by date, so backfills and task retries never duplicate data. Finally, a GitHub Actions CI pipeline runs Ruff, strict mypy, 37 pytest tests against a live Postgres service container, and a full dbt build on every push and Pull Request."
+            </blockquote>
+          </div>
+
+          <div class="mt-4 flex flex-wrap gap-2 text-[11px] font-mono">
+            <span class="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-700 dark:text-cyan-300">Airflow 3 + LocalExecutor</span>
+            <span class="px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">/opt/project-venv Isolation</span>
+            <span class="px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-700 dark:text-orange-300">Idempotent Backfills</span>
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">37 Pytest + 44 dbt Nodes in CI</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-navy-950/70 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="text-center sm:text-left">
+        <div class="font-bold text-sm text-slate-900 dark:text-white">Phase 5 · Data Engineering Production Capstone</div>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          Complete, tested, containerized, cloud-ready, dbt-modeled, Airflow-orchestrated, CI/CD-verified Data Platform.
+        </p>
+      </div>
+      <a href="#overview" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-mono font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-cyan-500 hover:text-cyan-500 transition-all">
+        ↑ Back to Top
+      </a>
+    </div>
+  </footer>
+
+  <!-- ======================================================================= -->
+  <!-- APPLICATION LOGIC: DATA, SIMULATORS, CHARTS, SCROLL-SPY & INTERACTIONS  -->
+  <!-- ======================================================================= -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* -------------------------------------------------------------------
+       * 1. STRUCTURED TECHNICAL DATA (DIRECTLY FROM PHASE 5 GUIDE)
+       * ------------------------------------------------------------------- */
+
+      const PHASES_DATA = [
+        {
+          num: 1,
+          title: 'Phase 1',
+          short: 'Python Extractor',
+          weeks: 'Foundation',
+          accent: 'cyan',
+          summary: 'Modular Python extractor pulling Open-Meteo weather data across 5 cities with Pydantic v2 data contracts and tenacity exponential-backoff retries.',
+          tags: ['Python 3.12', 'Open-Meteo API', 'Pydantic v2', 'tenacity Retries']
+        },
+        {
+          num: 2,
+          title: 'Phase 2',
+          short: 'Postgres Star Schema',
+          weeks: 'Modeling',
+          accent: 'indigo',
+          summary: 'PostgreSQL Kimball star schema featuring hand-written SCD Type 2 location history, point-in-time joins, and SQL window-function analytics.',
+          tags: ['PostgreSQL 16', 'Kimball Star Schema', 'SCD Type 2', 'Window Functions']
+        },
+        {
+          num: 3,
+          title: 'Phase 3',
+          short: 'MinIO Data Lake',
+          weeks: 'Lakehouse',
+          accent: 'emerald',
+          summary: 'Dockerized S3-compatible data lake on MinIO storing untouched Bronze JSON and validated Hive-partitioned Silver Parquet with explicit PyArrow schemas, queried via DuckDB.',
+          tags: ['Docker', 'MinIO S3', 'Bronze JSON', 'Silver Parquet', 'DuckDB']
+        },
+        {
+          num: 4,
+          title: 'Phase 4',
+          short: 'Warehouse & dbt Core',
+          weeks: 'Transform',
+          accent: 'orange',
+          summary: 'Dual-target warehouse loader (local DuckDB and cloud BigQuery) plus a 44-node dbt Core project with staging, intermediate, and marts layers, snapshots, seeds, and 34 automated data tests.',
+          tags: ['DuckDB & BigQuery', 'dbt Core (44 Nodes)', 'Snapshots', '34 Data Tests']
+        },
+        {
+          num: 5,
+          title: 'Phase 5',
+          short: 'Airflow 3 & CI/CD',
+          weeks: 'Weeks 17–24 (Current)',
+          accent: 'cyan',
+          current: true,
+          summary: 'Production orchestration with Apache Airflow 3 (LocalExecutor + isolated /opt/project-venv) and GitHub Actions CI/CD running Ruff, strict mypy, 37 pytest tests against live Postgres, and full dbt build on every push.',
+          tags: ['Apache Airflow 3', 'TaskFlow + XCom', 'GitHub Actions', 'Production Capstone']
+        }
+      ];
+
+      const DAG_NODES = {
+        choose_target_date: {
+          title: 'choose_target_date',
+          operator: 'TaskFlow API (@task + XCom)',
+          command: 'resolve_target_date(ds) -> "YYYY-MM-DD"',
+          io: 'Input: Airflow logical date (ds) or None on manual UI trigger · Output: Date string stored in XCom.',
+          why: 'Separating date resolution makes every downstream task backfill-safe and prevents manual runs (where ds=None) from crashing by safely falling back to yesterday in UTC.'
+        },
+        ingest_to_lake: {
+          title: 'ingest_to_lake',
+          operator: 'BashOperator (/opt/project-venv/bin/python)',
+          command: 'python -m weather_pipeline.pipeline ingest --date {{ ti.xcom_pull(task_ids="choose_target_date") }}',
+          io: 'Input: XCom date_expr · Output: 5 cities (120 hourly readings) saved to MinIO Bronze JSON & Hive-partitioned Silver Parquet.',
+          why: 'API calls are slow and rate-limited. Isolating ingestion ensures downstream DB or dbt failures never force re-downloading raw weather data from Open-Meteo.'
+        },
+        load_postgres: {
+          title: 'load_postgres',
+          operator: 'BashOperator (Parallel Branch A)',
+          command: 'python -m weather_pipeline.pipeline load-postgres --date {{ ti.xcom_pull(task_ids="choose_target_date") }}',
+          io: 'Input: MinIO Silver Parquet · Output: 120 idempotent fact rows & SCD Type 2 location dimension updates in postgres:5432.',
+          why: 'Runs in parallel with load_warehouse because both only depend on the Silver Parquet files in MinIO, cutting total pipeline wall-clock runtime.'
+        },
+        load_warehouse: {
+          title: 'load_warehouse',
+          operator: 'BashOperator (Parallel Branch B)',
+          command: 'python -m weather_pipeline.pipeline load-warehouse --date {{ ti.xcom_pull(task_ids="choose_target_date") }}',
+          io: 'Input: MinIO Silver Parquet · Output: 120 raw rows loaded into data/warehouse.duckdb (or BigQuery when WAREHOUSE_TARGET=bigquery).',
+          why: 'Decouples raw warehouse loading from dbt transformations. Idempotent by date so backfills and retries never duplicate rows.'
+        },
+        dbt_build: {
+          title: 'dbt_build',
+          operator: 'BashOperator (/opt/project-venv/bin/dbt)',
+          command: 'dbt deps && dbt build  (cwd: /opt/project/dbt/weather_dbt)',
+          io: 'Input: Raw warehouse table · Output: 1 seed, 1 SCD2 snapshot, 8 models (staging/int/marts), and 34 automated data quality tests (PASS=44).',
+          why: 'If a warehouse lock or SQL model fails, Airflow marks only dbt_build red so you can fix and click Clear/Retry on dbt_build without re-running ingestion or Postgres loads.'
+        },
+        dbt_source_freshness: {
+          title: 'dbt_source_freshness',
+          operator: 'BashOperator (/opt/project-venv/bin/dbt)',
+          command: 'dbt source freshness  (cwd: /opt/project/dbt/weather_dbt)',
+          io: 'Input: raw.weather_readings metadata · Output: PASS freshness check verifying the raw warehouse table contains up-to-date observations.',
+          why: 'Acts as an automated SLA/observability gate confirming fresh data arrived before analysts or dashboards consume the marts.'
+        }
+      };
+
+      const CI_STAGES = [
+        {
+          id: 'push',
+          label: '1. Trigger',
+          sub: 'git push / PR',
+          command: 'on: push (branches: ["main"]) & pull_request',
+          desc: 'Every push to main or Pull Request from a feature branch boots a fresh ubuntu-latest VM and starts a healthy postgres:16 service container on port 5432.'
+        },
+        {
+          id: 'uv',
+          label: '2. Lock Sync',
+          sub: 'uv sync --frozen',
+          command: 'uv python install 3.12 && uv sync --frozen --all-groups',
+          desc: 'Uses astral-sh/setup-uv@v5 with caching. --frozen guarantees exact package versions from uv.lock across main, dev, and dbt groups—catching missing lock updates immediately.'
+        },
+        {
+          id: 'ruff',
+          label: '3. Ruff Lint',
+          sub: 'check + format',
+          command: 'uv run ruff check . && uv run ruff format --check .',
+          desc: 'Fastest quality gates run first. Blocks unused imports (e.g., F401), lint violations, and unformatted code from ever reaching main.'
+        },
+        {
+          id: 'mypy',
+          label: '4. Type Check',
+          sub: 'strict mypy',
+          command: 'uv run mypy weather_pipeline',
+          desc: 'Runs strict static type analysis across all 14 source files in weather_pipeline, catching type mismatches and None-handling bugs before runtime.'
+        },
+        {
+          id: 'pytest',
+          label: '5. Pytest Suite',
+          sub: '37 tests + Postgres',
+          command: 'uv run pytest -v',
+          desc: 'Executes all 37 tests (0 skipped): unit tests, lake PyArrow tests, warehouse loader tests, 4 live PostgreSQL star-schema/SCD2 integration tests, and 3 DAG/CI structure tests.'
+        },
+        {
+          id: 'dbt',
+          label: '6. dbt Build',
+          sub: '44 nodes + fresh',
+          command: 'Seed DuckDB (120 rows) -> dbt deps && dbt build && dbt source freshness',
+          desc: 'Seeds a local DuckDB warehouse with 120 synthetic readings for 2026-11-10 and runs all 8 dbt models, 1 seed, 1 SCD2 snapshot, 34 data tests, and source freshness.'
+        }
+      ];
+
+      const CONCEPTS_DATA = [
+        // Weeks 17-18
+        { cat: 'w17-18', badge: 'Weeks 17–18', color: 'cyan', title: 'Why Cron Is Not Enough', desc: 'A cron job is a dumb alarm clock: it has no idea if step 1 succeeded before firing step 2, no retry logic, no dependency graph, no run-history UI, and no backfill tracking.' },
+        { cat: 'w17-18', badge: 'Weeks 17–18', color: 'cyan', title: 'DAG (Directed Acyclic Graph)', desc: 'Directed = arrows flow one way (A before B). Acyclic = zero loops (B cannot point back to A). Graph = task nodes connected by dependency edges.' },
+        { cat: 'w17-18', badge: 'Weeks 17–18', color: 'cyan', title: 'Task vs. Operator', desc: 'An Operator is a reusable template for work (BashOperator runs shell commands; @task runs a Python function). A Task is one concrete step instantiated in your DAG.' },
+        { cat: 'w17-18', badge: 'Weeks 17–18', color: 'cyan', title: 'TaskFlow API (@dag, @task) & XComs', desc: 'Modern Airflow Python decorator syntax. Returning a small value (like "2026-11-10") from a @task automatically stores it in XCom ("cross-communication") for downstream tasks.' },
+        { cat: 'w17-18', badge: 'Weeks 17–18', color: 'cyan', title: 'Dependencies: a >> b & a >> [b, c]', desc: 'The bitshift-right operator (>>) enforces execution order: run a first, and only on success start b—or launch b and c simultaneously in parallel.' },
+        { cat: 'w17-18', badge: 'Weeks 17–18', color: 'cyan', title: 'Scheduling Controls', desc: 'schedule="0 6 * * *" runs daily at 06:00 UTC. catchup=False prevents sudden backfill floods on activation, and max_active_runs=1 prevents concurrent DuckDB file locks.' },
+        { cat: 'w17-18', badge: 'Weeks 17–18', color: 'cyan', title: 'Logical Date (ds) vs. Wall-Clock Time', desc: 'A daily run for 2026-11-10 processes 2026-11-10 data even if re-run weeks later. Never hard-code datetime.now() inside pipeline tasks if you want reliable backfills.' },
+        { cat: 'w17-18', badge: 'Weeks 17–18', color: 'cyan', title: 'Two-Layer Retries', desc: 'tenacity handles sub-second/second network blips inside Python, while Airflow default_args (retries=2, retry_delay=2 minutes) retries whole task failures automatically.' },
+
+        // Weeks 19-20
+        { cat: 'w19-20', badge: 'Weeks 19–20', color: 'indigo', title: 'Airflow 3 Architecture', desc: 'Four core components: API Server (Web UI on port 8080 + Execution API), Scheduler (triggers tasks), DAG Processor (parses dags/*.py), and PostgreSQL Metadata DB.' },
+        { cat: 'w19-20', badge: 'Weeks 19–20', color: 'indigo', title: 'Executors: Local vs. Celery vs. K8s', desc: 'LocalExecutor runs tasks as processes inside the scheduler (low RAM, great for learning/small teams). CeleryExecutor scales via Redis workers. KubernetesExecutor spins up a pod per task.' },
+        { cat: 'w19-20', badge: 'Weeks 19–20', color: 'indigo', title: 'Dependency Isolation (/opt/project-venv)', desc: 'Airflow bundles 200+ Python packages on Python 3.13. Installing our pipeline & dbt with uv into an isolated Python 3.12 virtualenv (/opt/project-venv) eliminates dependency hell.' },
+        { cat: 'w19-20', badge: 'Weeks 19–20', color: 'indigo', title: 'Cross-Project Docker Networking', desc: 'Joining Airflow containers to weather-platform_default (external: true) lets tasks reach postgres:5432 and minio:9000 by service name while keeping Airflow metadata isolated.' },
+        { cat: 'w19-20', badge: 'Weeks 19–20', color: 'indigo', title: 'Airflow CLI Workflow', desc: 'Verify and test from terminal without waiting for 06:00 UTC using airflow dags list, list-import-errors, dags test, dags backfill, and single-task airflow tasks test.' },
+
+        // Weeks 21-22
+        { cat: 'w21-22', badge: 'Weeks 21–22', color: 'emerald', title: 'CI vs. CD', desc: 'Continuous Integration (CI) automatically lints, type-checks, and tests every commit on a clean server before merge. Continuous Delivery/Deployment (CD) automates shipping tested builds.' },
+        { cat: 'w21-22', badge: 'Weeks 21–22', color: 'emerald', title: '.github/workflows/ci.yml Anatomy', desc: 'Declarative YAML defining triggers (on: push/pull_request), jobs, runner OS (runs-on: ubuntu-latest), service containers, and sequential execution steps.' },
+        { cat: 'w21-22', badge: 'Weeks 21–22', color: 'emerald', title: 'Service Containers (postgres:16)', desc: 'Spins up a real temporary PostgreSQL 16 container with pg_isready healthchecks inside GitHub Actions so Phase 2 star-schema & SCD2 integration tests run live in the cloud.' },
+        { cat: 'w21-22', badge: 'Weeks 21–22', color: 'emerald', title: 'Reproducible Environments (uv --frozen)', desc: 'uv sync --frozen --all-groups enforces exact lockfile versions from uv.lock and fails immediately if pyproject.toml changed without updating the lockfile.' },
+        { cat: 'w21-22', badge: 'Weeks 21–22', color: 'emerald', title: '5 Ordered Quality Gates', desc: 'Fast checks fail early: Ruff Lint -> Ruff Format -> strict mypy -> 37 Pytest unit/integration tests -> DuckDB seed + 44-node dbt build & freshness.' },
+
+        // Weeks 23-24
+        { cat: 'w23-24', badge: 'Weeks 23–24', color: 'orange', title: 'Single-Node vs. Apache Spark', desc: '90% of company tables fit comfortably in DuckDB or BigQuery/Snowflake (GBs to low TBs). Reach for Spark/Databricks when data hits tens of TBs+ or needs distributed ML.' },
+        { cat: 'w23-24', badge: 'Weeks 23–24', color: 'orange', title: 'Batch vs. Streaming (Kafka / Flink)', desc: 'Batch runs hourly/daily—simpler and cheaper. Streaming processes events within seconds (fraud, surge pricing). Never build 24/7 streaming unless business acts within minutes.' },
+        { cat: 'w23-24', badge: 'Weeks 23–24', color: 'orange', title: 'Spark Core Concepts (Interviews)', desc: 'Driver coordinates Executors; lazy evaluation optimizes plans until an Action runs; narrow transforms (filter/select) stay local while wide transforms (groupBy/join) trigger costly network shuffles; Broadcast joins avoid shuffling small tables.' },
+        { cat: 'w23-24', badge: 'Weeks 23–24', color: 'orange', title: 'Portfolio Storytelling (STAR Method)', desc: 'Structure technical walkthroughs around Situation, Task, Action, and Result—connecting your architecture diagram, engineering trade-offs, and automated test metrics.' }
+      ];
+
+      const ROADMAP_WEEKS = [
+        { week: 17, title: 'Orchestration & DAG Design', learn: 'Orchestration concepts, DAGs, operators, TaskFlow API', build: 'Steps 1–2: Create airflow/ folders, update .gitignore, trace logical dates (ds) & XComs' },
+        { week: 18, title: 'Authoring the Daily DAG', learn: 'Schedules, retries, backfills, date-based idempotency', build: 'Step 3: Write airflow/dags/weather_platform_dag.py with parallel fan-out' },
+        { week: 19, title: 'Airflow 3 in Docker', learn: 'Airflow 3 Docker architecture, /opt/project-venv isolation', build: 'Steps 4–5: Write airflow/Dockerfile (uv + Python 3.12) & LocalExecutor docker-compose.yml' },
+        { week: 20, title: 'End-to-End Execution & Backfills', learn: 'Running, testing, debugging DAGs via Airflow UI & CLI', build: 'Steps 6–7: Boot stack, verify zero import errors, run dags test, UI trigger, & backfills' },
+        { week: 21, title: 'CI/CD & Automated DAG Tests', learn: 'CI/CD fundamentals, GitHub Actions YAML, service containers', build: 'Steps 8–9: Write tests/test_dag_and_ci.py (FakeNode) & .github/workflows/ci.yml' },
+        { week: 22, title: 'Green CI & Team Workflow', learn: 'Branch protection rulesets, debugging CI runs, live badges', build: 'Step 10: Push to GitHub, watch all 5 gates turn green, add README CI status badge' },
+        { week: 23, title: 'Big Data & Streaming Awareness', learn: 'Spark / Databricks architecture & Kafka streaming trade-offs', build: 'Step 11: Master Spark vs. DuckDB decision matrix & 1-to-1 Databricks mapping' },
+        { week: 24, title: 'Capstone Portfolio & Interviews', learn: 'Portfolio storytelling (STAR), README walkthrough, mock Q&A', build: 'Step 12: Finalize README with screenshots, Mermaid diagram, quickstart & interview pitch' }
+      ];
+
+      const CODE_FILES = [
+        {
+          id: 'dag',
+          tab: 'weather_platform_dag.py',
+          path: 'airflow/dags/weather_platform_dag.py',
+          step: 'Week 18 · Step 3',
+          notes: 'Key Takeaways: Uses modern Airflow 3 imports (airflow.sdk), Jinja XCom templating ({{ ti.xcom_pull(...) }}), append_env=True so container secrets are never wiped out, and >> parallel fan-out for [load_postgres, load_warehouse].',
+          code: `"""Daily Airflow DAG for the weather data platform.
+
+Flow:
+  choose_target_date -> ingest_to_lake -> [load_postgres, load_warehouse]
+  load_warehouse -> dbt_build -> dbt_source_freshness
+"""
+
+from datetime import UTC, datetime, timedelta
+
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import dag, task
+
+PROJECT_DIR = "/opt/project"
+DBT_DIR = f"{PROJECT_DIR}/dbt/weather_dbt"
+VENV_BIN = "/opt/project-venv/bin"
+PYTHON = f"{VENV_BIN}/python"
+DBT = f"{VENV_BIN}/dbt"
+
+# Isolated project virtualenv placed first on PATH
+TASK_ENV = {
+    "PATH": f"{VENV_BIN}:/usr/local/bin:/usr/bin:/bin",
+    "DBT_DUCKDB_PATH": f"{PROJECT_DIR}/data/warehouse.duckdb",
+}
+
+
+def resolve_target_date(ds: str | None) -> str:
+    """Use Airflow's logical date (YYYY-MM-DD) when scheduled, or yesterday on manual runs."""
+    if ds and ds != "None":
+        return ds
+    return (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+
+
+@dag(
+    dag_id="weather_platform_daily",
+    description="End-to-end daily pipeline: Open-Meteo -> MinIO lake -> Postgres & dbt marts",
+    schedule="0 6 * * *",  # every day at 06:00 UTC
+    start_date=datetime(2026, 11, 1, tzinfo=UTC),
+    catchup=False,
+    max_active_runs=1,
+    default_args={
+        "owner": "data-engineering",
+        "retries": 2,
+        "retry_delay": timedelta(minutes=2),
+    },
+    tags=["weather", "elt", "dbt"],
+)
+def weather_platform_daily() -> None:
+    @task
+    def choose_target_date(ds: str | None = None) -> str:
+        return resolve_target_date(ds)
+
+    target_date = choose_target_date()
+    date_expr = "{{ ti.xcom_pull(task_ids='choose_target_date') }}"
+
+    ingest_to_lake = BashOperator(
+        task_id="ingest_to_lake",
+        cwd=PROJECT_DIR,
+        env=TASK_ENV,
+        append_env=True,
+        bash_command=f"{PYTHON} -m weather_pipeline.pipeline ingest --date {date_expr}",
+    )
+
+    load_postgres = BashOperator(
+        task_id="load_postgres",
+        cwd=PROJECT_DIR,
+        env=TASK_ENV,
+        append_env=True,
+        bash_command=f"{PYTHON} -m weather_pipeline.pipeline load-postgres --date {date_expr}",
+    )
+
+    load_warehouse = BashOperator(
+        task_id="load_warehouse",
+        cwd=PROJECT_DIR,
+        env=TASK_ENV,
+        append_env=True,
+        bash_command=f"{PYTHON} -m weather_pipeline.pipeline load-warehouse --date {date_expr}",
+    )
+
+    dbt_build = BashOperator(
+        task_id="dbt_build",
+        cwd=DBT_DIR,
+        env=TASK_ENV,
+        append_env=True,
+        bash_command=f"{DBT} deps && {DBT} build",
+    )
+
+    dbt_source_freshness = BashOperator(
+        task_id="dbt_source_freshness",
+        cwd=DBT_DIR,
+        env=TASK_ENV,
+        append_env=True,
+        bash_command=f"{DBT} source freshness",
+    )
+
+    # Dependency graph (parallel fan-out after lake ingestion)
+    target_date >> ingest_to_lake >> [load_postgres, load_warehouse]
+    load_warehouse >> dbt_build >> dbt_source_freshness
+
+
+weather_platform_daily()`
+        },
+        {
+          id: 'dockerfile',
+          tab: 'Dockerfile',
+          path: 'airflow/Dockerfile',
+          step: 'Week 19 · Step 4',
+          notes: 'Key Takeaways: apache/airflow:3.4.0 runs Python 3.13 internally, while our pipeline is locked on Python 3.12. Installing into /opt/project-venv as USER airflow avoids slow chown -R layers and completely prevents dependency clashes.',
+          code: `FROM apache/airflow:3.4.0
+
+USER root
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+# Create empty folders as root and hand ownership to \`airflow\` BEFORE installing
+# so we never run a slow chown -R across thousands of virtualenv files.
+ENV UV_COMPILE_BYTECODE=1 \\
+    UV_LINK_MODE=copy \\
+    UV_PROJECT_ENVIRONMENT=/opt/project-venv
+
+RUN mkdir -p /opt/project-venv /opt/project && \\
+    chown -R airflow:0 /opt/project-venv /opt/project
+
+USER airflow
+WORKDIR /opt/project
+
+COPY --chown=airflow:0 pyproject.toml uv.lock ./
+RUN uv sync --frozen --python 3.12 --group dbt --no-install-project`
+        },
+        {
+          id: 'compose',
+          tab: 'docker-compose.yml',
+          path: 'airflow/docker-compose.yml',
+          step: 'Week 19 · Step 5',
+          notes: 'Key Takeaways: Uses LocalExecutor (no Redis/Celery needed), YAML anchors (&airflow-common / <<: *airflow-common) to avoid repetition, hides 50+ example DAGs, and bridges to the external weather-platform_default Docker network.',
+          code: `name: weather-airflow
+
+x-airflow-common: &airflow-common
+  build:
+    context: ..
+    dockerfile: airflow/Dockerfile
+  image: weather-airflow:latest
+  env_file:
+    - ../.env
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@airflow-postgres/airflow
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: "http://airflow-apiserver:8080/execution/"
+    AIRFLOW__API_AUTH__JWT_SECRET: \${AIRFLOW_JWT_SECRET:-weather-platform-local-jwt-secret-key-32b}
+    # Phase 3 services reachable by service name via external network:
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    S3_ENDPOINT: minio:9000
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./logs:/opt/airflow/logs
+    - ..:/opt/project
+  user: "\${AIRFLOW_UID:-50000}:0"
+  networks:
+    - default
+    - weather-platform
+  depends_on: &airflow-common-depends-on
+    airflow-postgres:
+      condition: service_healthy
+
+services:
+  airflow-postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/{logs,dags} /opt/project/{data,logs}
+        chown -R "\${AIRFLOW_UID:-50000}:0" /opt/airflow/{logs,dags} /opt/project/{data,logs}
+        /entrypoint airflow db migrate
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: \${_AIRFLOW_WWW_USER_USERNAME:-airflow}
+      _AIRFLOW_WWW_USER_PASSWORD: \${_AIRFLOW_WWW_USER_PASSWORD:-airflow}
+    user: "0:0"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "\${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-apiserver:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+volumes:
+  airflow_pgdata:
+
+networks:
+  weather-platform:
+    name: weather-platform_default
+    external: true`
+        },
+        {
+          id: 'tests',
+          tab: 'test_dag_and_ci.py',
+          path: 'tests/test_dag_and_ci.py',
+          step: 'Week 21 · Step 8',
+          notes: 'Key Takeaways: Overrides Python __rshift__ (>>) inside FakeNode to record every (upstream, downstream) dependency edge in milliseconds—catching broken DAG topology in pytest without installing Airflow locally.',
+          code: `"""Tests for Phase 5 Airflow DAG & GitHub Actions CI (no Airflow install needed)."""
+
+import importlib.util
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+DAG_PATH = Path("airflow/dags/weather_platform_dag.py")
+CI_PATH = Path(".github/workflows/ci.yml")
+
+
+class FakeNode:
+    """Records \`a >> b\` and \`a >> [b, c]\` dependency arrows."""
+
+    def __init__(self, task_id: str, edges: set[tuple[str, str]], **kwargs: Any) -> None:
+        self.task_id = task_id
+        self.edges = edges
+        self.kwargs = kwargs
+
+    def __rshift__(self, other: "FakeNode | list[FakeNode]") -> "FakeNode | list[FakeNode]":
+        targets = other if isinstance(other, list) else [other]
+        for target in targets:
+            self.edges.add((self.task_id, target.task_id))
+        return other
+
+
+def load_dag_with_fakes() -> tuple[ModuleType, dict[str, Any], set[tuple[str, str]]]:
+    """Import weather_platform_dag.py with tiny fake Airflow modules to inspect its graph."""
+    dag_meta: dict[str, Any] = {}
+    edges: set[tuple[str, str]] = set()
+
+    sdk_mod = ModuleType("airflow.sdk")
+    bash_mod = ModuleType("airflow.providers.standard.operators.bash")
+
+    def fake_dag(**kwargs: Any):
+        dag_meta.update(kwargs)
+        return lambda fn: fn
+
+    def fake_task(fn):
+        def wrapper(*args: Any, **kwargs: Any) -> FakeNode:
+            return FakeNode(fn.__name__, edges)
+        wrapper.fn = fn
+        return wrapper
+
+    sdk_mod.dag = fake_dag  # type: ignore[attr-defined]
+    sdk_mod.task = fake_task  # type: ignore[attr-defined]
+    bash_mod.BashOperator = lambda task_id, **kw: FakeNode(task_id, edges, **kw)  # type: ignore[attr-defined]
+
+    saved = {name: sys.modules.get(name) for name in ("airflow", "airflow.sdk", bash_mod.__name__)}
+    try:
+        sys.modules["airflow"] = ModuleType("airflow")
+        sys.modules["airflow.sdk"] = sdk_mod
+        sys.modules[bash_mod.__name__] = bash_mod
+        spec = importlib.util.spec_from_file_location("weather_platform_dag", DAG_PATH)
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module, dag_meta, edges
+    finally:
+        for name, original in saved.items():
+            if original is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = original
+
+
+def test_resolve_target_date_handles_scheduled_and_manual_runs():
+    module, _, _ = load_dag_with_fakes()
+    assert module.resolve_target_date("2026-11-10") == "2026-11-10"
+    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+    assert module.resolve_target_date(None) == yesterday
+    assert module.resolve_target_date("None") == yesterday
+
+
+def test_dag_metadata_and_task_dependencies():
+    _, dag_meta, edges = load_dag_with_fakes()
+    assert dag_meta["dag_id"] == "weather_platform_daily"
+    assert dag_meta["schedule"] == "0 6 * * *"
+    assert dag_meta["catchup"] is False
+    assert dag_meta["max_active_runs"] == 1
+    assert edges == {
+        ("choose_target_date", "ingest_to_lake"),
+        ("ingest_to_lake", "load_postgres"),
+        ("ingest_to_lake", "load_warehouse"),
+        ("load_warehouse", "dbt_build"),
+        ("dbt_build", "dbt_source_freshness"),
+    }
+
+
+def test_ci_workflow_runs_linters_tests_and_dbt():
+    content = CI_PATH.read_text(encoding="utf-8")
+    for required in (
+        "uv sync --frozen --all-groups",
+        "uv run ruff check .",
+        "uv run ruff format --check .",
+        "uv run mypy weather_pipeline",
+        "uv run pytest",
+        "dbt build",
+        "dbt source freshness",
+    ):
+        assert required in content`
+        },
+        {
+          id: 'ci',
+          tab: 'ci.yml',
+          path: '.github/workflows/ci.yml',
+          step: 'Week 21 · Step 9',
+          notes: 'Key Takeaways: Boots a real postgres:16 container with pg_isready healthchecks so all 37 pytest tests (0 skipped) execute in CI, then seeds DuckDB with 120 synthetic readings to validate all 44 dbt nodes on every push.',
+          code: `name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+jobs:
+  quality-and-tests:
+    name: Lint, Type-Check, Pytest & dbt Build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: weather
+          POSTGRES_PASSWORD: ci-test-password
+          POSTGRES_DB: weather
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U weather -d weather"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: weather
+      POSTGRES_USER: weather
+      POSTGRES_PASSWORD: ci-test-password
+      S3_ENDPOINT: localhost:9000
+      S3_ACCESS_KEY: ci-access-key
+      S3_SECRET_KEY: ci-secret-key
+      S3_BUCKET: weather-lake
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies (all groups)
+        run: uv sync --frozen --all-groups
+
+      - name: Lint with Ruff
+        run: uv run ruff check .
+
+      - name: Check formatting with Ruff
+        run: uv run ruff format --check .
+
+      - name: Type-check with mypy
+        run: uv run mypy weather_pipeline
+
+      - name: Run unit and PostgreSQL integration tests
+        run: uv run pytest -v
+
+      - name: Seed a local DuckDB warehouse and run dbt build
+        run: |
+          uv run python -c "
+          from datetime import date
+          from weather_pipeline.lake import readings_to_table
+          from weather_pipeline.load_warehouse import load_to_duckdb
+          from tests.test_load_postgres import make_readings
+
+          day = date(2026, 11, 10)
+          table = readings_to_table(make_readings(day), day)
+          load_to_duckdb(table, 'data/warehouse.duckdb')
+          "
+          cd dbt/weather_dbt
+          uv run --group dbt dbt deps
+          uv run --group dbt dbt build
+          uv run --group dbt dbt source freshness`
+        },
+        {
+          id: 'cli',
+          tab: 'CLI & Backfill',
+          path: 'Terminal Operations · Airflow & Local CI',
+          step: 'Weeks 20–22 · Steps 6, 7 & 10',
+          notes: 'Key Takeaways: Always start the root Phase 3 stack first so weather-platform_default exists. Use dags list-import-errors to debug parsing issues, and backfill safely thanks to date-based idempotency.',
+          code: `# 1. Start Phase 3 Data Platform (Postgres + MinIO) first
+cd ~/projects/data-engineering-portfolio
+docker compose up -d
+
+# 2. Build & Start Airflow 3 (wait ~30-45s until apiserver is healthy)
+cd airflow
+docker compose up -d --build
+docker compose ps
+
+# 3. Verify DAG registration & zero import errors
+docker compose exec airflow-scheduler airflow dags list
+docker compose exec airflow-scheduler airflow dags list-import-errors
+
+# 4. Run a full end-to-end test execution for a specific date
+docker compose exec airflow-scheduler \\
+  airflow dags test weather_platform_daily 2026-11-10
+
+# 5. Backfill a range of historical dates safely (idempotent!)
+docker compose exec airflow-scheduler \\
+  airflow dags backfill weather_platform_daily \\
+  --start-date 2026-11-05 \\
+  --end-date 2026-11-07
+
+# 6. Test a single task in isolation while iterating on dbt
+docker compose exec airflow-scheduler \\
+  airflow tasks test weather_platform_daily dbt_build 2026-11-10
+
+# 7. Run exact CI Quality Gates locally before git push
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy weather_pipeline
+uv run pytest -v`
+        }
+      ];
+
+      const BREAK_EXPERIMENTS = [
+        {
+          num: 1,
+          title: 'Create a DAG Cycle',
+          experiment: 'Add dbt_source_freshness >> ingest_to_lake at the bottom of weather_platform_dag.py and run pytest or check the Airflow UI.',
+          happens: 'Airflow raises AirflowDagCycleException: Cycle detected in DAG.',
+          lesson: 'The "A" in DAG stands for Acyclic: a graph containing a loop can never determine where execution should start.'
+        },
+        {
+          num: 2,
+          title: 'Remove append_env=True',
+          experiment: 'Delete append_env=True from ingest_to_lake in weather_platform_dag.py and run airflow dags test.',
+          happens: 'Task crashes with ValidationError: postgres_password / s3_secret_key Field required.',
+          lesson: 'Without append_env=True, passing env= replaces the container environment completely instead of merging with .env secrets.'
+        },
+        {
+          num: 3,
+          title: 'Add Unused Import',
+          experiment: 'Insert import os into weather_pipeline/main.py and run uv run ruff check .',
+          happens: 'Ruff fails immediately with F401 [*] `os` imported but unused.',
+          lesson: 'This is Step 1 of GitHub Actions CI—broken style and dead imports are blocked before reaching main.'
+        },
+        {
+          num: 4,
+          title: 'Break an Upstream Edge',
+          experiment: 'Delete the load_warehouse >> dbt_build arrow in weather_platform_dag.py and run uv run pytest.',
+          happens: 'test_dag_metadata_and_task_dependencies fails in milliseconds.',
+          lesson: 'Unit-testing DAG topology in pytest catches orchestration regressions long before spinning up Docker or deploying.'
+        },
+        {
+          num: 5,
+          title: 'Kill MinIO Mid-Pipeline',
+          experiment: 'Run docker compose stop minio in the project root, then trigger weather_platform_daily in the Airflow UI.',
+          happens: 'ingest_to_lake turns yellow (Up for retry), waits retry_delay, and all downstream tasks stay upstream_failed.',
+          lesson: 'Orchestrators isolate failures and protect downstream warehouses from running on missing or partial data.'
+        }
+      ];
+
+      const SOS_ITEMS = [
+        {
+          problem: 'network weather-platform_default declared as external, but could not be found',
+          fix: 'Start the root docker-compose.yml first so it creates the shared network: cd ~/projects/data-engineering-portfolio && docker compose up -d'
+        },
+        {
+          problem: 'Port 8080 is already in use',
+          fix: 'Add AIRFLOW_PORT=8085 to your .env file, restart airflow/docker-compose.yml, and open http://localhost:8085.'
+        },
+        {
+          problem: 'DAG does not appear in the Airflow UI',
+          fix: 'Run docker compose exec airflow-scheduler airflow dags list-import-errors inside airflow/ to inspect the exact Python traceback.'
+        },
+        {
+          problem: "PermissionError: [Errno 13] Permission denied: '/opt/project/data/...'",
+          fix: 'On Linux/WSL, add AIRFLOW_UID=$(id -u) to .env and re-run docker compose up -d inside airflow/ so the container user matches your host UID.'
+        },
+        {
+          problem: 'IO Error: Could not set lock on warehouse.duckdb file during DAG run',
+          fix: 'Ensure max_active_runs=1 is set on the DAG and close any DBeaver or local Python sessions holding a lock on data/warehouse.duckdb.'
+        },
+        {
+          problem: 'GitHub Actions fails on uv sync --frozen',
+          fix: 'You modified pyproject.toml without updating the lockfile. Run uv lock locally, commit uv.lock, and push again.'
+        }
+      ];
+
+      const DOD_ITEMS = [
+        'airflow/docker-compose.yml starts cleanly and connects to weather-platform_default',
+        'airflow dags list-import-errors returns zero errors ("No data found")',
+        'weather_platform_daily runs all 6 tasks to green in Airflow UI & via airflow dags test',
+        'uv run pytest shows 37 passing (0 skipped); Ruff and strict mypy are 100% clean',
+        '.github/workflows/ci.yml runs on GitHub Actions with a green checkmark on your repo',
+        'README.md includes the CI badge, architecture diagram, 4 screenshots, and 3-command quickstart',
+        'Ready to deliver the STAR Interview Talking Points & Big Data trade-offs confidently'
+      ];
+
+      /* -------------------------------------------------------------------
+       * 2. UTILITY HELPERS (TOAST & SAFE IFRAME CLIPBOARD COPY)
+       * ------------------------------------------------------------------- */
+
+      function showToast(message, type = 'success') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const toast = document.createElement('div');
+        const accent = type === 'error'
+          ? 'border-rose-500/50 bg-slate-900/95 text-rose-300'
+          : 'border-emerald-500/50 bg-slate-900/95 text-emerald-300';
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border ${accent} shadow-xl backdrop-blur-md text-xs font-mono flex items-center gap-2 transition-all duration-300 translate-y-2 opacity-0`;
+        toast.innerHTML = `<span class="w-2 h-2 rounded-full ${type === 'error' ? 'bg-rose-400' : 'bg-emerald-400'}"></span><span>${message}</span>`;
+        container.appendChild(toast);
+
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 2600);
+      }
+
+      // Uses document.execCommand('copy') as primary method for reliable iFrame support
+      function copyTextToClipboard(text, successMsg) {
+        try {
+          const textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.setAttribute('readonly', '');
+          textarea.style.position = 'fixed';
+          textarea.style.top = '-9999px';
+          document.body.appendChild(textarea);
+          textarea.select();
+          const copied = document.execCommand('copy');
+          document.body.removeChild(textarea);
+          if (copied) {
+            showToast(successMsg || 'Copied to clipboard!');
+            return;
+          }
+          throw new Error('execCommand returned false');
+        } catch (err) {
+          showToast('Unable to auto-copy; please select text manually.', 'error');
+        }
+      }
+
+      function escapeHtml(str) {
+        return str
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
+
+      /* -------------------------------------------------------------------
+       * 3. RENDER PHASE 1-5 INTERACTIVE STEPPER
+       * ------------------------------------------------------------------- */
+
+      let activePhaseNum = 5;
+
+      function renderPhaseStepper() {
+        const container = document.getElementById('phase-stepper');
+        const detail = document.getElementById('phase-detail-panel');
+        if (!container || !detail) return;
+
+        container.innerHTML = PHASES_DATA.map((p) => {
+          const isActive = p.num === activePhaseNum;
+          const activeClasses = isActive
+            ? 'border-cyan-500 bg-cyan-500/10 dark:bg-cyan-500/15 shadow-md shadow-cyan-500/15 -translate-y-0.5'
+            : 'border-slate-200 dark:border-slate-800 bg-white/75 dark:bg-slate-900/60 hover:border-slate-400 dark:hover:border-slate-600';
+          return `
+            <button type="button" data-phase="${p.num}"
+              class="text-left p-4 rounded-2xl border transition-all cursor-pointer ${activeClasses}">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-xs font-bold ${isActive ? 'text-cyan-600 dark:text-cyan-300' : 'text-slate-500 dark:text-slate-400'}">${p.title}</span>
+                ${p.current ? '<span class="px-1.5 py-0.5 text-[10px] font-mono rounded bg-emerald-500/20 text-emerald-600 dark:text-emerald-300">NOW</span>' : '<span class="text-emerald-500 text-xs">✓</span>'}
+              </div>
+              <div class="font-bold text-sm text-slate-900 dark:text-white mt-1.5">${p.short}</div>
+              <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${p.weeks}</div>
+            </button>
+          `;
+        }).join('');
+
+        const selected = PHASES_DATA.find((p) => p.num === activePhaseNum) || PHASES_DATA[4];
+        detail.innerHTML = `
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold bg-cyan-500/20 text-cyan-700 dark:text-cyan-300">${selected.title} · ${selected.short}</span>
+                <span class="text-xs font-mono text-slate-500 dark:text-slate-400">${selected.weeks}</span>
+              </div>
+              <p class="mt-2 text-sm text-slate-700 dark:text-slate-200 leading-relaxed">${selected.summary}</p>
+            </div>
+            <div class="flex flex-wrap gap-1.5 shrink-0 md:max-w-xs md:justify-end">
+              ${selected.tags.map((t) => `<span class="px-2.5 py-1 rounded-lg text-[11px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">${t}</span>`).join('')}
+            </div>
+          </div>
+        `;
+
+        container.querySelectorAll('[data-phase]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activePhaseNum = Number(btn.getAttribute('data-phase'));
+            renderPhaseStepper();
+          });
+        });
+      }
+
+      /* -------------------------------------------------------------------
+       * 4. INTERACTIVE AIRFLOW DAG INSPECTOR & SIMULATOR
+       * ------------------------------------------------------------------- */
+
+      let selectedDagId = 'choose_target_date';
+      let simTimers = [];
+
+      function renderDagInspector(nodeId) {
+        selectedDagId = nodeId;
+        const info = DAG_NODES[nodeId];
+        const panel = document.getElementById('dag-inspector');
+        if (!info || !panel) return;
+
+        // Highlight selected node subtly
+        document.querySelectorAll('.dag-node').forEach((el) => {
+          const isSel = el.getAttribute('data-dag-node') === nodeId;
+          el.classList.toggle('ring-2', isSel);
+          el.classList.toggle('ring-cyan-400/70', isSel);
+        });
+
+        panel.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <span class="font-mono font-bold text-sm sm:text-base text-slate-900 dark:text-white">${info.title}</span>
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-mono bg-cyan-500/15 text-cyan-700 dark:text-cyan-300">${info.operator}</span>
+            </div>
+            <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400">Task Inspector</span>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-900 text-cyan-300 font-mono text-xs overflow-x-auto custom-scroll border border-slate-800">
+            $ ${escapeHtml(info.command)}
+          </div>
+          <div class="mt-3 space-y-2 text-xs sm:text-sm">
+            <p class="text-slate-700 dark:text-slate-300"><strong class="text-slate-900 dark:text-white">Inputs &amp; Outputs:</strong> ${info.io}</p>
+            <p class="text-slate-700 dark:text-slate-300"><strong class="text-slate-900 dark:text-white">Why Separate Task:</strong> ${info.why}</p>
+          </div>
+        `;
+      }
+
+      function clearSimTimers() {
+        simTimers.forEach((t) => clearTimeout(t));
+        simTimers = [];
+      }
+
+      function appendLog(msg, colorClass = 'text-slate-300') {
+        const logBox = document.getElementById('dag-console');
+        if (!logBox) return;
+        const now = new Date();
+        const ts = now.toTimeString().split(' ')[0];
+        const line = document.createElement('div');
+        line.className = colorClass;
+        line.textContent = `[${ts}] ${msg}`;
+        logBox.appendChild(line);
+        logBox.scrollTop = logBox.scrollHeight;
+      }
+
+      function setNodeState(nodeId, state) {
+        const node = document.querySelector(`[data-dag-node="${nodeId}"]`);
+        const dot = document.querySelector(`[data-status-dot="${nodeId}"]`);
+        if (!node || !dot) return;
+
+        // Clean previous dynamic classes
+        node.classList.remove(
+          'border-slate-300', 'dark:border-slate-700', 'border-cyan-500/50',
+          'border-cyan-400', 'border-emerald-500', 'border-rose-500', 'border-amber-400', 'border-orange-500/60',
+          'bg-emerald-500/10', 'dark:bg-emerald-950/50', 'bg-rose-500/10', 'dark:bg-rose-950/50',
+          'bg-amber-500/10', 'dark:bg-amber-950/40', 'dag-running', 'dag-retry'
+        );
+        dot.className = 'w-2.5 h-2.5 rounded-full transition-colors';
+
+        if (state === 'idle') {
+          node.classList.add('border-slate-300', 'dark:border-slate-700');
+          dot.classList.add('bg-slate-400');
+        } else if (state === 'running') {
+          node.classList.add('border-cyan-400', 'dag-running');
+          dot.classList.add('bg-cyan-400');
+        } else if (state === 'success') {
+          node.classList.add('border-emerald-500', 'bg-emerald-500/10', 'dark:bg-emerald-950/50');
+          dot.classList.add('bg-emerald-500');
+        } else if (state === 'failed') {
+          node.classList.add('border-rose-500', 'bg-rose-500/10', 'dark:bg-rose-950/50');
+          dot.classList.add('bg-rose-500');
+        } else if (state === 'retry') {
+          node.classList.add('border-amber-400', 'bg-amber-500/10', 'dark:bg-amber-950/40', 'dag-retry');
+          dot.classList.add('bg-amber-400');
+        } else if (state === 'upstream_failed') {
+          node.classList.add('border-orange-500/60');
+          dot.classList.add('bg-orange-500/70');
+        }
+      }
+
+      function setEdgeHighlight(edgeId, active, color = 'emerald') {
+        const el = document.getElementById(edgeId);
+        if (!el) return;
+        if (el.tagName.toLowerCase() === 'path') {
+          el.classList.remove('text-slate-300', 'dark:text-slate-700', 'text-emerald-500', 'text-cyan-400');
+          if (active) {
+            el.classList.add(color === 'cyan' ? 'text-cyan-400' : 'text-emerald-500');
+          } else {
+            el.classList.add('text-slate-300', 'dark:text-slate-700');
+          }
+          return;
+        }
+        const line = el.querySelector('.edge-line');
+        const arrow = el.querySelector('.edge-arrow');
+        if (line && arrow) {
+          line.classList.toggle('bg-emerald-500', active);
+          line.classList.toggle('bg-slate-300', !active);
+          line.classList.toggle('dark:bg-slate-700', !active);
+          arrow.classList.toggle('text-emerald-500', active);
+        }
+      }
+
+      function resetDagSimulation(silent = false) {
+        clearSimTimers();
+        Object.keys(DAG_NODES).forEach((id) => setNodeState(id, 'idle'));
+        ['edge-1', 'edge-fork-top', 'edge-fork-bottom', 'edge-wh-dbt', 'edge-dbt-fresh'].forEach((e) => setEdgeHighlight(e, false));
+        const badge = document.getElementById('sim-status-badge');
+        if (badge) {
+          badge.textContent = 'Ready';
+          badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-300';
+        }
+        const logBox = document.getElementById('dag-console');
+        if (logBox && !silent) {
+          logBox.innerHTML = `
+            <div class="text-slate-500">$ airflow dags list → weather_platform_daily (paused=False)</div>
+            <div class="text-cyan-400">Reset complete. Choose a simulation above.</div>
+          `;
+        }
+      }
+
+      function runDailySimulation() {
+        resetDagSimulation(true);
+        const logBox = document.getElementById('dag-console');
+        const badge = document.getElementById('sim-status-badge');
+        if (logBox) logBox.innerHTML = '';
+        if (badge) {
+          badge.textContent = 'Running';
+          badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300';
+        }
+
+        const schedule = [
+          [100, () => {
+            appendLog('Triggering weather_platform_daily (logical_date=2026-11-10)...', 'text-cyan-300');
+            setNodeState('choose_target_date', 'running');
+            renderDagInspector('choose_target_date');
+          }],
+          [900, () => {
+            setNodeState('choose_target_date', 'success');
+            setEdgeHighlight('edge-1', true);
+            appendLog("choose_target_date -> XCom pushed '2026-11-10' [SUCCESS]", 'text-emerald-400');
+            setNodeState('ingest_to_lake', 'running');
+            renderDagInspector('ingest_to_lake');
+          }],
+          [1900, () => {
+            setNodeState('ingest_to_lake', 'success');
+            setEdgeHighlight('edge-fork-top', true);
+            setEdgeHighlight('edge-fork-bottom', true);
+            appendLog('ingest_to_lake -> Fetched 5 cities, wrote 120 readings to MinIO Bronze/Silver [SUCCESS]', 'text-emerald-400');
+            appendLog('Parallel fan-out: starting load_postgres AND load_warehouse simultaneously...', 'text-cyan-300');
+            setNodeState('load_postgres', 'running');
+            setNodeState('load_warehouse', 'running');
+            renderDagInspector('load_warehouse');
+          }],
+          [2900, () => {
+            setNodeState('load_postgres', 'success');
+            appendLog('load_postgres -> Loaded 120 lake rows -> 120 Postgres fact rows + SCD2 [SUCCESS]', 'text-emerald-400');
+          }],
+          [3200, () => {
+            setNodeState('load_warehouse', 'success');
+            setEdgeHighlight('edge-wh-dbt', true);
+            appendLog('load_warehouse -> Loaded 120 rows into data/warehouse.duckdb [SUCCESS]', 'text-emerald-400');
+            setNodeState('dbt_build', 'running');
+            renderDagInspector('dbt_build');
+          }],
+          [4400, () => {
+            setNodeState('dbt_build', 'success');
+            setEdgeHighlight('edge-dbt-fresh', true);
+            appendLog('dbt_build -> 1 seed, 1 snapshot, 8 models, 34 tests (PASS=44 WARN=0 ERR=0) [SUCCESS]', 'text-emerald-400');
+            setNodeState('dbt_source_freshness', 'running');
+            renderDagInspector('dbt_source_freshness');
+          }],
+          [5300, () => {
+            setNodeState('dbt_source_freshness', 'success');
+            appendLog('dbt_source_freshness -> PASS freshness of raw.weather_readings [SUCCESS]', 'text-emerald-400');
+            appendLog('DAG Run Complete: 6/6 tasks dark green!', 'text-emerald-300 font-bold');
+            if (badge) {
+              badge.textContent = 'Success 6/6';
+              badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
+            }
+          }]
+        ];
+
+        schedule.forEach(([ms, fn]) => simTimers.push(setTimeout(fn, ms)));
+      }
+
+      function runFailureRetrySimulation() {
+        resetDagSimulation(true);
+        const logBox = document.getElementById('dag-console');
+        const badge = document.getElementById('sim-status-badge');
+        if (logBox) logBox.innerHTML = '';
+        if (badge) {
+          badge.textContent = 'Testing Resilience';
+          badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300';
+        }
+
+        const schedule = [
+          [100, () => {
+            appendLog('Starting run with simulated transient warehouse lock on dbt_build...', 'text-amber-300');
+            setNodeState('choose_target_date', 'success');
+            setEdgeHighlight('edge-1', true);
+            setNodeState('ingest_to_lake', 'success');
+            setEdgeHighlight('edge-fork-top', true);
+            setEdgeHighlight('edge-fork-bottom', true);
+            setNodeState('load_postgres', 'success');
+            setNodeState('load_warehouse', 'success');
+            setEdgeHighlight('edge-wh-dbt', true);
+            appendLog('Upstream tasks (choose_target_date, ingest_to_lake, load_postgres, load_warehouse) -> ALL GREEN.', 'text-emerald-400');
+            setNodeState('dbt_build', 'running');
+            renderDagInspector('dbt_build');
+          }],
+          [1100, () => {
+            setNodeState('dbt_build', 'failed');
+            setNodeState('dbt_source_freshness', 'upstream_failed');
+            appendLog('ERROR: dbt_build failed (transient DuckDB lock). Downstream dbt_source_freshness marked upstream_failed.', 'text-rose-400');
+            appendLog('Notice: ingest_to_lake & load_postgres remain GREEN—no need to re-download API data!', 'text-cyan-300');
+          }],
+          [2300, () => {
+            setNodeState('dbt_build', 'retry');
+            appendLog('Airflow Auto-Retry (Attempt 2/3, retry_delay=2m): Clearing ONLY dbt_build...', 'text-amber-300');
+          }],
+          [3500, () => {
+            setNodeState('dbt_build', 'running');
+            appendLog('Re-running dbt deps && dbt build in /opt/project-venv...', 'text-cyan-300');
+          }],
+          [4600, () => {
+            setNodeState('dbt_build', 'success');
+            setEdgeHighlight('edge-dbt-fresh', true);
+            appendLog('dbt_build recovered on retry -> PASS=44 WARN=0 ERROR=0 [SUCCESS]', 'text-emerald-400');
+            setNodeState('dbt_source_freshness', 'running');
+          }],
+          [5500, () => {
+            setNodeState('dbt_source_freshness', 'success');
+            appendLog('dbt_source_freshness -> PASS freshness of raw.weather_readings [SUCCESS]', 'text-emerald-400');
+            appendLog('Targeted recovery complete without re-ingesting from Open-Meteo!', 'text-emerald-300 font-bold');
+            if (badge) {
+              badge.textContent = 'Recovered 6/6';
+              badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300';
+            }
+          }]
+        ];
+
+        schedule.forEach(([ms, fn]) => simTimers.push(setTimeout(fn, ms)));
+      }
+
+      /* -------------------------------------------------------------------
+       * 5. INTERACTIVE GITHUB ACTIONS CI STAGE VISUALIZER
+       * ------------------------------------------------------------------- */
+
+      let activeCiStageId = 'push';
+      let ciPassedSet = new Set();
+      let ciTimers = [];
+
+      function renderCiStages() {
+        const container = document.getElementById('ci-stages-container');
+        const detail = document.getElementById('ci-stage-detail');
+        if (!container || !detail) return;
+
+        container.innerHTML = CI_STAGES.map((s) => {
+          const isSelected = s.id === activeCiStageId;
+          const isPassed = ciPassedSet.has(s.id);
+          const borderClass = isPassed
+            ? 'border-emerald-500 bg-emerald-500/10 dark:bg-emerald-950/40'
+            : isSelected
+              ? 'border-indigo-500 bg-indigo-500/10 dark:bg-indigo-950/40'
+              : 'border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-navy-800/80 hover:border-indigo-400';
+
+          return `
+            <button type="button" data-ci-stage="${s.id}"
+              class="text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${borderClass}">
+              <div class="flex items-center justify-between mb-1">
+                <span class="font-mono text-[11px] font-bold ${isPassed ? 'text-emerald-600 dark:text-emerald-300' : 'text-indigo-600 dark:text-indigo-300'}">${s.label}</span>
+                <span class="text-xs font-bold ${isPassed ? 'text-emerald-500' : 'text-slate-400'}">${isPassed ? '✓' : '•'}</span>
+              </div>
+              <div class="font-mono text-xs font-semibold text-slate-900 dark:text-white">${s.sub}</div>
+            </button>
+          `;
+        }).join('');
+
+        const current = CI_STAGES.find((s) => s.id === activeCiStageId) || CI_STAGES[0];
+        detail.innerHTML = `
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <div class="font-bold text-sm text-slate-900 dark:text-white">${current.label}: ${current.sub}</div>
+              <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">${current.desc}</p>
+            </div>
+            <div class="shrink-0 p-2.5 rounded-xl bg-slate-900 text-emerald-300 font-mono text-xs border border-slate-800 max-w-full overflow-x-auto">
+              ${escapeHtml(current.command)}
+            </div>
+          </div>
+        `;
+
+        container.querySelectorAll('[data-ci-stage]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeCiStageId = btn.getAttribute('data-ci-stage');
+            renderCiStages();
+          });
+        });
+      }
+
+      function simulateCiPipeline() {
+        ciTimers.forEach((t) => clearTimeout(t));
+        ciTimers = [];
+        ciPassedSet.clear();
+        renderCiStages();
+
+        CI_STAGES.forEach((stage, idx) => {
+          const timer = setTimeout(() => {
+            activeCiStageId = stage.id;
+            ciPassedSet.add(stage.id);
+            renderCiStages();
+            if (idx === CI_STAGES.length - 1) {
+              showToast('GitHub Actions CI passed: 5/5 Quality Gates Green!');
+            }
+          }, idx * 550);
+          ciTimers.push(timer);
+        });
+      }
+
+      /* -------------------------------------------------------------------
+       * 6. CORE CONCEPTS EXPLORER (FILTERABLE)
+       * ------------------------------------------------------------------- */
+
+      let currentConceptFilter = 'all';
+
+      function renderConcepts(filter = 'all') {
+        currentConceptFilter = filter;
+        const grid = document.getElementById('concepts-grid');
+        const counter = document.getElementById('concept-count');
+        if (!grid) return;
+
+        const filtered = filter === 'all'
+          ? CONCEPTS_DATA
+          : CONCEPTS_DATA.filter((c) => c.cat === filter);
+
+        if (counter) counter.textContent = String(filtered.length);
+
+        const badgeMap = {
+          cyan: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30',
+          indigo: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30',
+          emerald: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+          orange: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30'
+        };
+
+        grid.innerHTML = filtered.map((c) => `
+          <article class="rounded-2xl p-5 bg-white/80 dark:bg-slate-900/65 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 hover:border-${c.color}-500/50 transition-all hover:-translate-y-1 shadow-sm flex flex-col justify-between">
+            <div>
+              <span class="inline-block px-2.5 py-0.5 rounded-lg text-[11px] font-mono font-semibold border ${badgeMap[c.color]}">${c.badge}</span>
+              <h3 class="mt-3 text-base font-bold text-slate-900 dark:text-white">${c.title}</h3>
+              <p class="mt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">${c.desc}</p>
+            </div>
+          </article>
+        `).join('');
+      }
+
+      /* -------------------------------------------------------------------
+       * 7. 8-WEEK ROADMAP & TABBED CODE BLUEPRINT VIEWER
+       * ------------------------------------------------------------------- */
+
+      function renderRoadmap() {
+        const grid = document.getElementById('roadmap-grid');
+        if (!grid) return;
+
+        grid.innerHTML = ROADMAP_WEEKS.map((w, idx) => `
+          <div class="rounded-2xl p-4 bg-white/80 dark:bg-slate-900/65 border border-slate-200 dark:border-slate-800 hover:border-cyan-500/50 transition-all">
+            <button type="button" data-week-toggle="${idx}" class="w-full text-left flex items-center justify-between gap-2 cursor-pointer">
+              <div>
+                <span class="font-mono text-xs font-bold text-cyan-600 dark:text-cyan-400">WEEK ${w.week}</span>
+                <h4 class="font-bold text-sm text-slate-900 dark:text-white mt-0.5">${w.title}</h4>
+              </div>
+              <span class="week-chevron text-slate-400 transition-transform text-xs">▼</span>
+            </button>
+            <div class="week-body mt-3 pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2 text-xs">
+              <p class="text-slate-600 dark:text-slate-300"><strong class="text-indigo-600 dark:text-indigo-400">Learn:</strong> ${w.learn}</p>
+              <p class="text-slate-600 dark:text-slate-300"><strong class="text-emerald-600 dark:text-emerald-400">Build:</strong> ${w.build}</p>
+            </div>
+          </div>
+        `).join('');
+
+        grid.querySelectorAll('[data-week-toggle]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const card = btn.parentElement;
+            const body = card.querySelector('.week-body');
+            const chev = btn.querySelector('.week-chevron');
+            body.classList.toggle('hidden');
+            chev.classList.toggle('rotate-180');
+          });
+        });
+      }
+
+      let activeCodeId = 'dag';
+
+      function renderCodeBlueprint(fileId = 'dag') {
+        activeCodeId = fileId;
+        const tabsEl = document.getElementById('code-tabs');
+        const pathEl = document.getElementById('code-filepath');
+        const stepEl = document.getElementById('code-step-badge');
+        const codeEl = document.getElementById('code-viewer-content');
+        const notesEl = document.getElementById('code-notes');
+        if (!tabsEl || !codeEl) return;
+
+        tabsEl.innerHTML = CODE_FILES.map((f) => {
+          const active = f.id === activeCodeId;
+          return `
+            <button type="button" data-code-tab="${f.id}"
+              class="px-3 py-2 rounded-t-xl text-xs font-mono font-semibold transition-all cursor-pointer ${
+                active
+                  ? 'bg-slate-950 text-cyan-400 border-t border-x border-slate-800'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+              }">
+              ${f.tab}
+            </button>
+          `;
+        }).join('');
+
+        const file = CODE_FILES.find((f) => f.id === activeCodeId) || CODE_FILES[0];
+        if (pathEl) pathEl.textContent = file.path;
+        if (stepEl) stepEl.textContent = file.step;
+        if (notesEl) notesEl.textContent = file.notes;
+        codeEl.textContent = file.code;
+
+        tabsEl.querySelectorAll('[data-code-tab]').forEach((btn) => {
+          btn.addEventListener('click', () => renderCodeBlueprint(btn.getAttribute('data-code-tab')));
+        });
+      }
+
+      /* -------------------------------------------------------------------
+       * 8. BREAK IT ON PURPOSE LAB, SOS ACCORDION & DOD CHECKLIST
+       * ------------------------------------------------------------------- */
+
+      function renderBreakLab() {
+        const grid = document.getElementById('break-lab-grid');
+        if (!grid) return;
+
+        grid.innerHTML = BREAK_EXPERIMENTS.map((item) => `
+          <div class="break-card rounded-2xl p-5 bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 hover:border-rose-500/40 transition-all flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300">EXPERIMENT #${item.num}</span>
+                <span class="text-xs font-mono text-slate-400">Click to reveal</span>
+              </div>
+              <h4 class="font-bold text-base text-slate-900 dark:text-white mt-2.5">${item.title}</h4>
+              <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1.5">${item.experiment}</p>
+
+              <div class="break-answer hidden mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                <div class="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-300 font-mono">
+                  <strong>What Happens:</strong> ${item.happens}
+                </div>
+                <div class="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300">
+                  <strong>Lesson:</strong> ${item.lesson}
+                </div>
+              </div>
+            </div>
+
+            <button type="button" class="btn-toggle-break mt-4 w-full py-2 rounded-xl text-xs font-mono font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-rose-500/15 text-slate-700 dark:text-slate-200 hover:text-rose-500 dark:hover:text-rose-300 transition-all cursor-pointer">
+              Reveal Failure &amp; Lesson
+            </button>
+          </div>
+        `).join('');
+
+        grid.querySelectorAll('.btn-toggle-break').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const ans = btn.parentElement.querySelector('.break-answer');
+            const isHidden = ans.classList.toggle('hidden');
+            btn.textContent = isHidden ? 'Reveal Failure & Lesson' : 'Hide Outcome';
+          });
+        });
+      }
+
+      function renderSosAccordion() {
+        const container = document.getElementById('sos-accordion');
+        if (!container) return;
+
+        container.innerHTML = SOS_ITEMS.map((item, i) => `
+          <div class="rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <button type="button" data-sos="${i}" class="w-full px-5 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer">
+              <span class="font-mono text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-300">⚠ ${escapeHtml(item.problem)}</span>
+              <span class="sos-arrow text-slate-400 text-xs shrink-0 transition-transform">▼</span>
+            </button>
+            <div class="sos-panel hidden px-5 pb-4 pt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300 border-t border-slate-100 dark:border-slate-800/80">
+              <strong class="text-emerald-600 dark:text-emerald-400">Fix:</strong> ${escapeHtml(item.fix)}
+            </div>
+          </div>
+        `).join('');
+
+        container.querySelectorAll('[data-sos]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const panel = btn.nextElementSibling;
+            const arrow = btn.querySelector('.sos-arrow');
+            panel.classList.toggle('hidden');
+            arrow.classList.toggle('rotate-180');
+          });
+        });
+      }
+
+      const DOD_STORAGE_KEY = 'phase5_capstone_dod_v1';
+
+      function loadDodState() {
+        try {
+          const raw = localStorage.getItem(DOD_STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length === DOD_ITEMS.length) return parsed;
+          }
+        } catch (e) { /* Ignore sandbox storage restrictions */ }
+        return DOD_ITEMS.map(() => false);
+      }
+
+      function saveDodState(state) {
+        try {
+          localStorage.setItem(DOD_STORAGE_KEY, JSON.stringify(state));
+        } catch (e) { /* Ignore sandbox storage restrictions */ }
+      }
+
+      let dodState = loadDodState();
+
+      function renderDodChecklist() {
+        const list = document.getElementById('dod-list');
+        const bar = document.getElementById('dod-progress-bar');
+        const pctEl = document.getElementById('dod-percent');
+        const celeb = document.getElementById('dod-celebration');
+        if (!list) return;
+
+        const completed = dodState.filter(Boolean).length;
+        const pct = Math.round((completed / DOD_ITEMS.length) * 100);
+
+        if (bar) bar.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (celeb) celeb.classList.toggle('hidden', pct < 100);
+
+        list.innerHTML = DOD_ITEMS.map((text, idx) => {
+          const checked = dodState[idx];
+          return `
+            <label class="flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${
+              checked
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-slate-900 dark:text-white'
+                : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-navy-950/50 text-slate-700 dark:text-slate-300 hover:border-cyan-500/40'
+            }">
+              <input type="checkbox" data-dod-idx="${idx}" ${checked ? 'checked' : ''}
+                class="mt-0.5 w-4 h-4 rounded accent-emerald-500 cursor-pointer shrink-0" />
+              <span class="text-xs sm:text-sm ${checked ? 'line-through opacity-80' : ''}">${text}</span>
+            </label>
+          `;
+        }).join('');
+
+        list.querySelectorAll('[data-dod-idx]').forEach((cb) => {
+          cb.addEventListener('change', (e) => {
+            const idx = Number(e.target.getAttribute('data-dod-idx'));
+            dodState[idx] = e.target.checked;
+            saveDodState(dodState);
+            renderDodChecklist();
+          });
+        });
+      }
+
+      /* -------------------------------------------------------------------
+       * 9. CHART.JS INTERACTIVE CHARTS (THEME-AWARE)
+       * ------------------------------------------------------------------- */
+
+      let chartComp = null;
+      let chartRadar = null;
+      let chartExec = null;
+      let compMode = 'dbt'; // 'dbt' or 'pytest'
+
+      function getChartColors() {
+        const isDark = document.documentElement.classList.contains('dark');
+        return {
+          text: isDark ? '#cbd5e1' : '#334155',
+          grid: isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.09)',
+          tooltipBg: isDark ? '#0f172a' : '#1e293b',
+        };
+      }
+
+      function buildCompositionChart() {
+        const ctx = document.getElementById('chart-composition');
+        if (!ctx || typeof Chart === 'undefined') return;
+        if (chartComp) chartComp.destroy();
+
+        const c = getChartColors();
+        const sub = document.getElementById('chart1-subtitle');
+
+        if (compMode === 'dbt') {
+          if (sub) sub.textContent = '44 dbt Build Nodes (PASS=44, WARN=0, ERR=0)';
+          chartComp = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+              labels: ['Data Tests (34)', 'Models (8)', 'Seeds (1)', 'SCD2 Snapshot (1)'],
+              datasets: [{
+                data: [34, 8, 1, 1],
+                backgroundColor: ['#10b981', '#f97316', '#06b6d4', '#6366f1'],
+                borderWidth: 2,
+                borderColor: document.documentElement.classList.contains('dark') ? '#0f172a' : '#ffffff',
+                hoverOffset: 8
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              cutout: '62%',
+              plugins: {
+                legend: { position: 'bottom', labels: { color: c.text, boxWidth: 12, font: { family: 'Inter', size: 11 } } },
+                tooltip: { backgroundColor: c.tooltipBg }
+              }
+            }
+          });
+        } else {
+          if (sub) sub.textContent = '37 Pytest Tests (0 Skipped · Includes Live Postgres)';
+          chartComp = new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: ['Unit & Extractor', 'Lake & PyArrow', 'Warehouse', 'Postgres Int.', 'DAG & CI'],
+              datasets: [{
+                label: 'Tests Passed',
+                data: [14, 10, 6, 4, 3],
+                backgroundColor: ['#06b6d4', '#6366f1', '#f97316', '#10b981', '#a855f7'],
+                borderRadius: 8
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { display: false },
+                tooltip: { backgroundColor: c.tooltipBg }
+              },
+              scales: {
+                x: { ticks: { color: c.text, font: { size: 10 } }, grid: { display: false } },
+                y: { ticks: { color: c.text, stepSize: 4 }, grid: { color: c.grid }, beginAtZero: true }
+              }
+            }
+          });
+        }
+      }
+
+      function buildRadarAndExecutorCharts() {
+        if (typeof Chart === 'undefined') return;
+        const c = getChartColors();
+
+        const radarCtx = document.getElementById('chart-radar');
+        if (radarCtx) {
+          if (chartRadar) chartRadar.destroy();
+          chartRadar = new Chart(radarCtx, {
+            type: 'radar',
+            data: {
+              labels: ['Volume Capacity', 'Low-Latency', 'Simplicity', 'Cost Efficiency', 'Setup Speed'],
+              datasets: [
+                {
+                  label: 'Batch Lake + DuckDB/BQ',
+                  data: [6, 4, 9.5, 9.5, 9],
+                  borderColor: '#06b6d4',
+                  backgroundColor: 'rgba(6, 182, 212, 0.22)',
+                  pointBackgroundColor: '#06b6d4'
+                },
+                {
+                  label: 'Spark / Databricks',
+                  data: [10, 5, 5, 6, 5],
+                  borderColor: '#f97316',
+                  backgroundColor: 'rgba(249, 115, 22, 0.18)',
+                  pointBackgroundColor: '#f97316'
+                },
+                {
+                  label: 'Kafka + Streaming',
+                  data: [9, 10, 3, 4, 3.5],
+                  borderColor: '#6366f1',
+                  backgroundColor: 'rgba(99, 102, 241, 0.18)',
+                  pointBackgroundColor: '#6366f1'
+                }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                r: {
+                  min: 0,
+                  max: 10,
+                  ticks: { display: false },
+                  grid: { color: c.grid },
+                  angleLines: { color: c.grid },
+                  pointLabels: { color: c.text, font: { size: 10, family: 'Inter' } }
+                }
+              },
+              plugins: {
+                legend: { position: 'bottom', labels: { color: c.text, boxWidth: 10, font: { size: 10 } } },
+                tooltip: { backgroundColor: c.tooltipBg }
+              }
+            }
+          });
+        }
+
+        const execCtx = document.getElementById('chart-executor');
+        if (execCtx) {
+          if (chartExec) chartExec.destroy();
+          chartExec = new Chart(execCtx, {
+            type: 'bar',
+            data: {
+              labels: ['Avg RAM (GB)', 'Containers', 'Extra Brokers/Workers'],
+              datasets: [
+                {
+                  label: 'LocalExecutor (Ours)',
+                  data: [1.8, 4, 0],
+                  backgroundColor: '#10b981',
+                  borderRadius: 6
+                },
+                {
+                  label: 'CeleryExecutor (Default)',
+                  data: [5.0, 7, 3],
+                  backgroundColor: '#6366f1',
+                  borderRadius: 6
+                }
+              ]
+            },
+            options: {
+              indexAxis: 'y',
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { position: 'bottom', labels: { color: c.text, boxWidth: 12, font: { size: 11 } } },
+                tooltip: { backgroundColor: c.tooltipBg }
+              },
+              scales: {
+                x: { ticks: { color: c.text }, grid: { color: c.grid }, beginAtZero: true },
+                y: { ticks: { color: c.text, font: { size: 11 } }, grid: { display: false } }
+              }
+            }
+          });
+        }
+      }
+
+      function initAllCharts() {
+        try {
+          buildCompositionChart();
+          buildRadarAndExecutorCharts();
+        } catch (err) {
+          console.error('Chart initialization failed:', err);
+        }
+      }
+
+      /* -------------------------------------------------------------------
+       * 10. SCROLL REVEAL, KPI COUNTERS, READING PROGRESS & SCROLL-SPY
+       * ------------------------------------------------------------------- */
+
+      function animateCounter(el) {
+        const target = Number(el.getAttribute('data-target')) || 0;
+        const duration = 900;
+        const start = performance.now();
+        function frame(now) {
+          const progress = Math.min((now - start) / duration, 1);
+          const eased = 1 - Math.pow(1 - progress, 3);
+          el.textContent = String(Math.round(eased * target));
+          if (progress < 1) requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      }
+
+      function setupObservers() {
+        const revealObserver = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('visible');
+              // Trigger any KPI counters inside newly visible element
+              entry.target.querySelectorAll('.kpi-counter').forEach((counter) => {
+                if (!counter.dataset.animated) {
+                  counter.dataset.animated = 'true';
+                  animateCounter(counter);
+                }
+              });
+              revealObserver.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.12 });
+
+        document.querySelectorAll('.reveal').forEach((el) => revealObserver.observe(el));
+
+        // Scroll-Spy for Sticky Navbar
+        const sections = document.querySelectorAll('main section[id]');
+        const navLinks = document.querySelectorAll('.nav-link');
+        const spyObserver = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              const id = entry.target.getAttribute('id');
+              navLinks.forEach((link) => {
+                const active = link.getAttribute('data-nav') === id;
+                link.classList.toggle('text-cyan-600', active);
+                link.classList.toggle('dark:text-cyan-400', active);
+                link.classList.toggle('bg-cyan-500/10', active);
+              });
+            }
+          });
+        }, { rootMargin: '-30% 0px -55% 0px' });
+
+        sections.forEach((sec) => spyObserver.observe(sec));
+      }
+
+      function updateReadingProgress() {
+        const bar = document.getElementById('reading-progress');
+        if (!bar) return;
+        const scrollTop = window.scrollY;
+        const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = docHeight > 0 ? Math.min((scrollTop / docHeight) * 100, 100) : 0;
+        bar.style.width = `${pct}%`;
+      }
+
+      /* -------------------------------------------------------------------
+       * 11. EVENT BINDINGS & INITIALIZATION
+       * ------------------------------------------------------------------- */
+
+      window.addEventListener('DOMContentLoaded', () => {
+        // Initial Renders
+        renderPhaseStepper();
+        renderDagInspector('choose_target_date');
+        renderCiStages();
+        renderConcepts('all');
+        renderRoadmap();
+        renderCodeBlueprint('dag');
+        renderBreakLab();
+        renderSosAccordion();
+        renderDodChecklist();
+        setupObservers();
+        initAllCharts();
+
+        // Reading Progress listener
+        window.addEventListener('scroll', updateReadingProgress, { passive: true });
+        updateReadingProgress();
+
+        // Theme Toggle
+        const themeBtn = document.getElementById('theme-toggle');
+        if (themeBtn) {
+          themeBtn.addEventListener('click', () => {
+            const isDark = document.documentElement.classList.toggle('dark');
+            showToast(isDark ? 'Switched to Dark Mode' : 'Switched to Light Mode');
+            initAllCharts();
+          });
+        }
+
+        // Mobile Menu Toggle
+        const mobileBtn = document.getElementById('mobile-menu-btn');
+        const mobileMenu = document.getElementById('mobile-menu');
+        if (mobileBtn && mobileMenu) {
+          mobileBtn.addEventListener('click', () => mobileMenu.classList.toggle('hidden'));
+          mobileMenu.querySelectorAll('a').forEach((a) => {
+            a.addEventListener('click', () => mobileMenu.classList.add('hidden'));
+          });
+        }
+
+        // DAG Node Clicks & Simulation Buttons
+        document.querySelectorAll('.dag-node').forEach((btn) => {
+          btn.addEventListener('click', () => renderDagInspector(btn.getAttribute('data-dag-node')));
+        });
+        document.getElementById('btn-sim-daily')?.addEventListener('click', runDailySimulation);
+        document.getElementById('btn-sim-fail')?.addEventListener('click', runFailureRetrySimulation);
+        document.getElementById('btn-sim-reset')?.addEventListener('click', () => resetDagSimulation(false));
+
+        // CI Simulation Button
+        document.getElementById('btn-sim-ci')?.addEventListener('click', simulateCiPipeline);
+
+        // Concept Filter Pills
+        document.querySelectorAll('.concept-pill').forEach((pill) => {
+          pill.addEventListener('click', () => {
+            const filter = pill.getAttribute('data-filter');
+            document.querySelectorAll('.concept-pill').forEach((p) => {
+              const active = p === pill;
+              p.className = active
+                ? 'concept-pill px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer bg-cyan-600 text-white shadow-md shadow-cyan-500/20'
+                : 'concept-pill px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-cyan-500/50';
+            });
+            renderConcepts(filter);
+          });
+        });
+
+        // Chart 1 Mode Toggles
+        const btnDbt = document.getElementById('toggle-dbt-chart');
+        const btnPytest = document.getElementById('toggle-pytest-chart');
+        if (btnDbt && btnPytest) {
+          btnDbt.addEventListener('click', () => {
+            compMode = 'dbt';
+            btnDbt.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-orange-500 text-white transition-all cursor-pointer';
+            btnPytest.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300 transition-all cursor-pointer';
+            buildCompositionChart();
+          });
+          btnPytest.addEventListener('click', () => {
+            compMode = 'pytest';
+            btnPytest.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold bg-emerald-500 text-white transition-all cursor-pointer';
+            btnDbt.className = 'px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300 transition-all cursor-pointer';
+            buildCompositionChart();
+          });
+        }
+
+        // Copy Code Button
+        document.getElementById('btn-copy-code')?.addEventListener('click', () => {
+          const file = CODE_FILES.find((f) => f.id === activeCodeId);
+          if (file) copyTextToClipboard(file.code, `Copied ${file.tab} to clipboard!`);
+        });
+
+        // Reveal / Hide All Break-It Lab Cards
+        let allRevealed = false;
+        document.getElementById('btn-reveal-all-labs')?.addEventListener('click', () => {
+          allRevealed = !allRevealed;
+          document.querySelectorAll('.break-card').forEach((card) => {
+            const ans = card.querySelector('.break-answer');
+            const btn = card.querySelector('.btn-toggle-break');
+            ans.classList.toggle('hidden', !allRevealed);
+            btn.textContent = allRevealed ? 'Hide Outcome' : 'Reveal Failure & Lesson';
+          });
+        });
+
+        // Reset DoD Checklist
+        document.getElementById('btn-reset-dod')?.addEventListener('click', () => {
+          dodState = DOD_ITEMS.map(() => false);
+          saveDodState(dodState);
+          renderDodChecklist();
+          showToast('Checklist reset.');
+        });
+
+        // Copy Interview Pitch
+        document.getElementById('btn-copy-pitch')?.addEventListener('click', () => {
+          const pitch = document.getElementById('interview-pitch-text')?.textContent.trim();
+          if (pitch) copyTextToClipboard(pitch, 'Interview pitch copied!');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

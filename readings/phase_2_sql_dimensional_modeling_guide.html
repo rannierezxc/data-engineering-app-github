@@ -1,0 +1,2814 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phase 2: PostgreSQL, Star Schema, SCD Type 2 &amp; Window Functions</title>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            navy: {
+              950: '#070B14',
+              900: '#0B1120',
+              850: '#0F172A',
+              800: '#111827',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    /* ==========================================================================
+       Theme Variables (Sleek Dark Mode Default + Crisp Light Mode Toggle)
+       ========================================================================== */
+    :root {
+      --bg-page: #0B1120;
+      --bg-elevated: #111827;
+      --bg-glass: rgba(17, 24, 39, 0.74);
+      --bg-glass-strong: rgba(15, 23, 42, 0.9);
+      --bg-subtle: rgba(30, 41, 59, 0.55);
+      --bg-code: #080D1A;
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --border-accent: rgba(56, 189, 248, 0.38);
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --text-muted: #64748B;
+      --grid-color: rgba(148, 163, 184, 0.06);
+      --shadow-card: 0 12px 32px -12px rgba(2, 6, 23, 0.75);
+      --chart-grid: rgba(148, 163, 184, 0.14);
+      --chart-tick: #94A3B8;
+    }
+
+    html.light-mode {
+      --bg-page: #F8FAFC;
+      --bg-elevated: #FFFFFF;
+      --bg-glass: rgba(255, 255, 255, 0.86);
+      --bg-glass-strong: rgba(255, 255, 255, 0.96);
+      --bg-subtle: rgba(241, 245, 249, 0.9);
+      --bg-code: #0F172A;
+      --border-subtle: rgba(15, 23, 42, 0.11);
+      --border-accent: rgba(14, 165, 233, 0.45);
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #64748B;
+      --grid-color: rgba(15, 23, 42, 0.04);
+      --shadow-card: 0 10px 30px -12px rgba(15, 23, 42, 0.12);
+      --chart-grid: rgba(15, 23, 42, 0.08);
+      --chart-tick: #475569;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      font-family: 'Inter', system-ui, sans-serif;
+      transition: background-color 0.3s ease, color 0.3s ease;
+      overflow-x: hidden;
+    }
+
+    /* Subtle Technical Background Grid & Radial Glows */
+    .bg-tech-grid {
+      background-image:
+        linear-gradient(to right, var(--grid-color) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-color) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+
+    .glass-card {
+      background: var(--bg-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--shadow-card);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.3s ease;
+    }
+
+    .glass-card-interactive:hover {
+      transform: translateY(-3px);
+      border-color: var(--border-accent);
+      box-shadow: 0 18px 38px -14px rgba(56, 189, 248, 0.18);
+    }
+
+    .surface-subtle {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .code-surface {
+      background: var(--bg-code);
+      color: #E2E8F0;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+
+    .text-main { color: var(--text-primary); }
+    .text-sec { color: var(--text-secondary); }
+    .text-mut { color: var(--text-muted); }
+
+    /* Scroll Progress Bar */
+    #scroll-progress {
+      background: linear-gradient(90deg, #38BDF8, #818CF8, #34D399);
+      transition: width 0.08s linear;
+    }
+
+    /* Scroll Reveal Animations */
+    .reveal {
+      opacity: 0;
+      transform: translateY(22px);
+      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Animated SVG Pipeline Flow Lines */
+    @keyframes flowDash {
+      to {
+        stroke-dashoffset: -36;
+      }
+    }
+    .pipeline-flow {
+      stroke-dasharray: 8 10;
+      animation: flowDash 1.4s linear infinite;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.55)); }
+      50% { filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.95)); }
+    }
+    .pulse-node {
+      animation: pulseGlow 2.8s ease-in-out infinite;
+    }
+
+    @keyframes rowHighlight {
+      0% { background-color: rgba(52, 211, 153, 0.32); transform: scale(1.005); }
+      100% { background-color: transparent; transform: scale(1); }
+    }
+    .animate-row-insert {
+      animation: rowHighlight 1.1s ease-out;
+    }
+
+    @keyframes rowClose {
+      0% { background-color: rgba(251, 191, 36, 0.28); }
+      100% { background-color: transparent; }
+    }
+    .animate-row-close {
+      animation: rowClose 1.1s ease-out;
+    }
+
+    /* Active Nav Indicator */
+    .nav-link.active {
+      color: #38BDF8;
+      background: rgba(56, 189, 248, 0.12);
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.55);
+    }
+
+    /* SQL Syntax Highlighting Tokens */
+    .sql-kw { color: #818CF8; font-weight: 600; }
+    .sql-fn { color: #38BDF8; }
+    .sql-str { color: #34D399; }
+    .sql-num { color: #FBBF24; }
+    .sql-cmt { color: #64748B; font-style: italic; }
+
+    /* Pipeline Interactive Nodes */
+    .pipe-node {
+      cursor: pointer;
+      transition: all 0.22s ease;
+    }
+    .pipe-node:hover {
+      transform: translateY(-2px);
+    }
+    .pipe-node.selected {
+      box-shadow: 0 0 0 2px #38BDF8, 0 12px 28px -8px rgba(56, 189, 248, 0.35);
+      border-color: #38BDF8 !important;
+    }
+
+    /* ER Table Active State */
+    .er-card {
+      cursor: pointer;
+    }
+    .er-card.selected {
+      border-color: #38BDF8 !important;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 16px 36px -12px rgba(56, 189, 248, 0.25);
+    }
+  </style>
+</head>
+<body class="bg-tech-grid antialiased selection:bg-sky-500/30 selection:text-sky-200">
+
+  <!-- Toast Notification (Replaces alert) -->
+  <div id="toast" role="status" aria-live="polite"
+       class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-3 transition-all duration-300 flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 text-slate-100 border border-sky-400/40 shadow-2xl text-sm font-medium">
+    <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+    </svg>
+    <span id="toast-msg">Copied to clipboard!</span>
+  </div>
+
+  <!-- ========================================================================
+       STICKY NAVIGATION BAR + SCROLL PROGRESS
+       ======================================================================== -->
+  <header class="fixed top-0 inset-x-0 z-40 border-b border-slate-700/20" style="background: var(--bg-glass-strong); backdrop-filter: blur(16px);">
+    <div id="scroll-progress" class="h-1 w-0"></div>
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <!-- Brand -->
+      <a href="#pipeline" class="flex items-center gap-2.5 group shrink-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 via-indigo-500 to-emerald-400 p-[1.5px] shadow-lg shadow-sky-500/20">
+          <div class="w-full h-full rounded-[10px] bg-slate-950 flex items-center justify-center">
+            <svg class="w-5 h-5 text-sky-400 group-hover:scale-110 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <ellipse cx="12" cy="5" rx="8" ry="3"></ellipse>
+              <path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"></path>
+              <path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"></path>
+            </svg>
+          </div>
+        </div>
+        <div class="leading-tight">
+          <div class="text-sm font-bold tracking-tight text-main">DE Portfolio <span class="text-sky-400">Phase 2</span></div>
+          <div class="text-[11px] text-mut font-mono hidden sm:block">PostgreSQL • Star Schema • SCD2</div>
+        </div>
+      </a>
+
+      <!-- Desktop Nav Links -->
+      <nav aria-label="Main navigation" class="hidden lg:flex items-center gap-1 text-xs font-semibold">
+        <a href="#pipeline" class="nav-link px-3 py-2 rounded-lg text-sec hover:text-sky-400 transition-colors">Pipeline</a>
+        <a href="#roadmap" class="nav-link px-3 py-2 rounded-lg text-sec hover:text-sky-400 transition-colors">4-Week Roadmap</a>
+        <a href="#schema" class="nav-link px-3 py-2 rounded-lg text-sec hover:text-sky-400 transition-colors">Star Schema</a>
+        <a href="#scd2" class="nav-link px-3 py-2 rounded-lg text-sec hover:text-sky-400 transition-colors">SCD Type 2</a>
+        <a href="#analytics" class="nav-link px-3 py-2 rounded-lg text-sec hover:text-sky-400 transition-colors">Analytics &amp; SQL</a>
+        <a href="#loader" class="nav-link px-3 py-2 rounded-lg text-sec hover:text-sky-400 transition-colors">Loader &amp; Tests</a>
+        <a href="#lab" class="nav-link px-3 py-2 rounded-lg text-sec hover:text-sky-400 transition-colors">Break-It &amp; SOS</a>
+      </nav>
+
+      <!-- Controls: Theme Toggle + Mobile Menu -->
+      <div class="flex items-center gap-2">
+        <button id="theme-toggle" type="button" aria-label="Toggle light and dark theme"
+                class="p-2.5 rounded-xl surface-subtle text-sec hover:text-sky-400 hover:border-sky-400/40 transition-all cursor-pointer">
+          <svg id="icon-sun" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"></path>
+          </svg>
+          <svg id="icon-moon" class="w-4 h-4 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"></path>
+          </svg>
+        </button>
+
+        <button id="mobile-menu-btn" type="button" aria-label="Toggle navigation menu" aria-expanded="false"
+                class="lg:hidden p-2.5 rounded-xl surface-subtle text-sec hover:text-sky-400 transition-all cursor-pointer">
+          <svg id="hamburger-open" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"></path>
+          </svg>
+          <svg id="hamburger-close" class="w-5 h-5 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div id="mobile-menu" class="hidden lg:hidden border-t border-slate-700/20 px-4 py-3 space-y-1" style="background: var(--bg-glass-strong);">
+      <a href="#pipeline" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-sec hover:text-sky-400 hover:bg-sky-500/10">1. Hero &amp; Pipeline</a>
+      <a href="#roadmap" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-sec hover:text-sky-400 hover:bg-sky-500/10">2. 4-Week Roadmap</a>
+      <a href="#schema" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-sec hover:text-sky-400 hover:bg-sky-500/10">3. Star Schema Explorer</a>
+      <a href="#scd2" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-sec hover:text-sky-400 hover:bg-sky-500/10">4. SCD Type 2 Simulator</a>
+      <a href="#analytics" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-sec hover:text-sky-400 hover:bg-sky-500/10">5. Analytics &amp; 10 Queries</a>
+      <a href="#loader" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-sec hover:text-sky-400 hover:bg-sky-500/10">6. Loader, EXPLAIN &amp; Tests</a>
+      <a href="#lab" class="mobile-nav-link block px-3 py-2.5 rounded-xl text-sm font-medium text-sec hover:text-sky-400 hover:bg-sky-500/10">7. Break-It Lab &amp; Checklist</a>
+    </div>
+  </header>
+
+  <main class="pt-20 pb-24">
+
+    <!-- ========================================================================
+         SECTION 1: HERO & ANIMATED DATA PIPELINE
+         ======================================================================== -->
+    <section id="pipeline" class="relative overflow-hidden pt-10 pb-16 sm:pt-14 sm:pb-20">
+      <div class="pointer-events-none absolute -top-24 left-1/4 w-96 h-96 bg-sky-500/15 rounded-full blur-3xl"></div>
+      <div class="pointer-events-none absolute top-40 right-1/4 w-80 h-80 bg-indigo-500/15 rounded-full blur-3xl"></div>
+
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+        <div class="text-center max-w-4xl mx-auto reveal">
+          <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-sky-500/10 border border-sky-400/30 text-sky-400 text-xs font-semibold tracking-wide mb-5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            Data Engineering Portfolio • Phase 2 (Weeks 5–8)
+          </div>
+
+          <h1 class="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-[1.12] text-main">
+            PostgreSQL, <span class="bg-gradient-to-r from-sky-400 via-indigo-400 to-emerald-400 bg-clip-text text-transparent">Star Schema</span>, SCD Type 2 &amp; Window Functions
+          </h1>
+
+          <p class="mt-5 text-base sm:text-lg text-sec max-w-3xl mx-auto leading-relaxed">
+            In Phase 1 your pipeline landed processed weather data into CSV files (<code class="font-mono text-xs sm:text-sm px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-400">data/processed/*.csv</code>). CSVs store bytes well, but answering questions like <em>"Which city had the biggest temperature swing last week?"</em> requires a modeled <strong>PostgreSQL 16</strong> warehouse running in Docker—built for speed, history preservation, and idempotency.
+          </p>
+        </div>
+
+        <!-- 7 Deliverable Highlight Pills -->
+        <div class="mt-8 flex flex-wrap justify-center gap-2.5 max-w-5xl mx-auto reveal">
+          <button type="button" data-pipe="postgres" class="deliverable-pill group flex items-center gap-2 px-3.5 py-2 rounded-xl glass-card glass-card-interactive text-xs font-semibold text-main cursor-pointer">
+            <span class="w-2 h-2 rounded-full bg-sky-400"></span>1. Docker Postgres 16 + .env
+          </button>
+          <button type="button" data-pipe="raw" class="deliverable-pill group flex items-center gap-2 px-3.5 py-2 rounded-xl glass-card glass-card-interactive text-xs font-semibold text-main cursor-pointer">
+            <span class="w-2 h-2 rounded-full bg-sky-400"></span>2. raw.weather_readings
+          </button>
+          <button type="button" data-pipe="fact" class="deliverable-pill group flex items-center gap-2 px-3.5 py-2 rounded-xl glass-card glass-card-interactive text-xs font-semibold text-main cursor-pointer">
+            <span class="w-2 h-2 rounded-full bg-indigo-400"></span>3. Kimball Star Schema
+          </button>
+          <button type="button" data-pipe="dim_loc" class="deliverable-pill group flex items-center gap-2 px-3.5 py-2 rounded-xl glass-card glass-card-interactive text-xs font-semibold text-main cursor-pointer">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>4. SCD Type 2 dim_location
+          </button>
+          <a href="#loader" class="flex items-center gap-2 px-3.5 py-2 rounded-xl glass-card glass-card-interactive text-xs font-semibold text-main">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>5. Idempotent Python Loader
+          </a>
+          <a href="#analytics" class="flex items-center gap-2 px-3.5 py-2 rounded-xl glass-card glass-card-interactive text-xs font-semibold text-main">
+            <span class="w-2 h-2 rounded-full bg-indigo-400"></span>6. 10 Window Function Queries
+          </a>
+          <a href="#loader" class="flex items-center gap-2 px-3.5 py-2 rounded-xl glass-card glass-card-interactive text-xs font-semibold text-main">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>7. Real-DB Integration Tests
+          </a>
+        </div>
+
+        <!-- Interactive Animated Architecture Pipeline -->
+        <div class="mt-10 glass-card rounded-3xl p-5 sm:p-7 reveal">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+            <div>
+              <h2 class="text-lg sm:text-xl font-bold text-main flex items-center gap-2">
+                <svg class="w-5 h-5 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                Interactive Data Pipeline Architecture
+              </h2>
+              <p class="text-xs sm:text-sm text-sec mt-0.5">Click any pipeline node below to inspect its schema, merge logic, and SQL/Python implementation.</p>
+            </div>
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-mono px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-400/25 self-start sm:self-auto">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+              LIVE FLOW • IDEMPOTENT PIPELINE
+            </span>
+          </div>
+
+          <div class="relative overflow-x-auto pb-2">
+            <div class="min-w-[780px] relative">
+              <svg viewBox="0 0 1000 310" class="w-full h-auto block select-none" role="img" aria-label="Interactive Phase 2 Data Pipeline Diagram">
+                <defs>
+                  <linearGradient id="gradCyan" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#38BDF8" />
+                    <stop offset="100%" stop-color="#818CF8" />
+                  </linearGradient>
+                  <linearGradient id="gradEmerald" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#34D399" />
+                    <stop offset="100%" stop-color="#38BDF8" />
+                  </linearGradient>
+                  <linearGradient id="gradAmber" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#FBBF24" />
+                    <stop offset="100%" stop-color="#818CF8" />
+                  </linearGradient>
+                  <marker id="arrowCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8" />
+                  </marker>
+                  <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399" />
+                  </marker>
+                  <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#FBBF24" />
+                  </marker>
+                </defs>
+
+                <!-- Flow Paths -->
+                <path d="M 220 55 L 355 55" stroke="url(#gradCyan)" stroke-width="2.5" fill="none" class="pipeline-flow" marker-end="url(#arrowCyan)" />
+                <path d="M 595 55 L 690 55 Q 710 55 710 75 L 710 120 Q 710 135 725 135 L 755 135" stroke="url(#gradCyan)" stroke-width="2.5" fill="none" class="pipeline-flow" marker-end="url(#arrowCyan)" />
+                <path d="M 220 155 L 355 155" stroke="url(#gradEmerald)" stroke-width="2.5" fill="none" class="pipeline-flow" marker-end="url(#arrowEmerald)" />
+                <path d="M 595 155 L 755 155" stroke="url(#gradEmerald)" stroke-width="2.5" fill="none" class="pipeline-flow" marker-end="url(#arrowEmerald)" />
+                <path d="M 220 255 L 355 255" stroke="url(#gradAmber)" stroke-width="2.5" fill="none" class="pipeline-flow" marker-end="url(#arrowAmber)" />
+                <path d="M 595 255 L 690 255 Q 710 255 710 235 L 710 190 Q 710 175 725 175 L 755 175" stroke="url(#gradAmber)" stroke-width="2.5" fill="none" class="pipeline-flow" marker-end="url(#arrowAmber)" />
+
+                <!-- Moving Data Particles -->
+                <circle r="4" fill="#38BDF8" class="pulse-node">
+                  <animateMotion dur="2.2s" repeatCount="indefinite" path="M 220 55 L 355 55" />
+                </circle>
+                <circle r="4" fill="#818CF8" class="pulse-node">
+                  <animateMotion dur="2.8s" repeatCount="indefinite" path="M 595 55 L 690 55 Q 710 55 710 75 L 710 120 Q 710 135 725 135 L 755 135" />
+                </circle>
+                <circle r="4" fill="#34D399" class="pulse-node">
+                  <animateMotion dur="2.5s" repeatCount="indefinite" path="M 220 155 L 355 155" />
+                </circle>
+                <circle r="4" fill="#34D399" class="pulse-node">
+                  <animateMotion dur="2.4s" repeatCount="indefinite" path="M 595 155 L 755 155" />
+                </circle>
+                <circle r="4" fill="#FBBF24" class="pulse-node">
+                  <animateMotion dur="2.6s" repeatCount="indefinite" path="M 220 255 L 355 255" />
+                </circle>
+                <circle r="4" fill="#FBBF24" class="pulse-node">
+                  <animateMotion dur="3s" repeatCount="indefinite" path="M 595 255 L 690 255 Q 710 255 710 235 L 710 190 Q 710 175 725 175 L 755 175" />
+                </circle>
+
+                <!-- Edge Labels -->
+                <g font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" text-anchor="middle">
+                  <rect x="248" y="34" width="76" height="20" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-opacity="0.5" />
+                  <text x="286" y="48" fill="#38BDF8">upsert</text>
+
+                  <rect x="605" y="18" width="142" height="32" rx="7" fill="#0F172A" stroke="#818CF8" stroke-opacity="0.55" />
+                  <text x="676" y="32" fill="#A5B4FC" font-size="9.5">delete + insert / day</text>
+                  <text x="676" y="44" fill="#38BDF8" font-size="9.5">point-in-time join</text>
+
+                  <rect x="234" y="134" width="104" height="20" rx="6" fill="#0F172A" stroke="#34D399" stroke-opacity="0.55" />
+                  <text x="286" y="148" fill="#34D399">SCD2 merge</text>
+
+                  <rect x="242" y="234" width="88" height="20" rx="6" fill="#0F172A" stroke="#FBBF24" stroke-opacity="0.55" />
+                  <text x="286" y="248" fill="#FBBF24">2020–2030</text>
+                </g>
+
+                <!-- Interactive Pipeline Nodes -->
+                <foreignObject x="10" y="18" width="210" height="74">
+                  <div xmlns="http://www.w3.org/1999/xhtml" data-node="csv" class="pipe-node w-full h-full rounded-2xl bg-slate-900/95 border border-sky-400/35 p-3 flex flex-col justify-center">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Phase 1 Source</div>
+                    <div class="font-mono text-xs font-bold text-slate-100 mt-0.5">data/processed/*.csv</div>
+                    <div class="text-[11px] text-slate-400">Validated hourly files</div>
+                  </div>
+                </foreignObject>
+
+                <foreignObject x="358" y="18" width="236" height="74">
+                  <div xmlns="http://www.w3.org/1999/xhtml" data-node="raw" class="pipe-node selected w-full h-full rounded-2xl bg-slate-900/95 border border-sky-400/45 p-3 flex flex-col justify-center">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Landing Table</div>
+                    <div class="font-mono text-xs font-bold text-slate-100 mt-0.5">raw.weather_readings</div>
+                    <div class="text-[11px] text-slate-400">PK (city, reading_time)</div>
+                  </div>
+                </foreignObject>
+
+                <foreignObject x="10" y="118" width="210" height="74">
+                  <div xmlns="http://www.w3.org/1999/xhtml" data-node="config" class="pipe-node w-full h-full rounded-2xl bg-slate-900/95 border border-emerald-400/35 p-3 flex flex-col justify-center">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Source of Truth</div>
+                    <div class="font-mono text-xs font-bold text-slate-100 mt-0.5">config.py CITIES</div>
+                    <div class="text-[11px] text-slate-400">Staged in stg_location</div>
+                  </div>
+                </foreignObject>
+
+                <foreignObject x="358" y="118" width="236" height="74">
+                  <div xmlns="http://www.w3.org/1999/xhtml" data-node="dim_loc" class="pipe-node w-full h-full rounded-2xl bg-slate-900/95 border border-emerald-400/45 p-3 flex flex-col justify-center">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">SCD Type 2 Dimension</div>
+                    <div class="font-mono text-xs font-bold text-slate-100 mt-0.5">warehouse.dim_location</div>
+                    <div class="text-[11px] text-slate-400">Surrogate key location_sk</div>
+                  </div>
+                </foreignObject>
+
+                <foreignObject x="10" y="218" width="210" height="74">
+                  <div xmlns="http://www.w3.org/1999/xhtml" data-node="gen" class="pipe-node w-full h-full rounded-2xl bg-slate-900/95 border border-amber-400/35 p-3 flex flex-col justify-center">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400">SQL Generator</div>
+                    <div class="font-mono text-xs font-bold text-slate-100 mt-0.5">generate_series()</div>
+                    <div class="text-[11px] text-slate-400">11 years • ~4,018 days</div>
+                  </div>
+                </foreignObject>
+
+                <foreignObject x="358" y="218" width="236" height="74">
+                  <div xmlns="http://www.w3.org/1999/xhtml" data-node="dim_date" class="pipe-node w-full h-full rounded-2xl bg-slate-900/95 border border-amber-400/45 p-3 flex flex-col justify-center">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-amber-400">Calendar Dimension</div>
+                    <div class="font-mono text-xs font-bold text-slate-100 mt-0.5">warehouse.dim_date</div>
+                    <div class="text-[11px] text-slate-400">PK date_key (YYYYMMDD)</div>
+                  </div>
+                </foreignObject>
+
+                <foreignObject x="758" y="102" width="234" height="106">
+                  <div xmlns="http://www.w3.org/1999/xhtml" data-node="fact" class="pipe-node w-full h-full rounded-2xl bg-gradient-to-br from-indigo-950/95 via-slate-900/95 to-sky-950/95 border border-indigo-400/60 p-3.5 flex flex-col justify-center shadow-xl">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-indigo-300">Star Schema Center</div>
+                    <div class="font-mono text-xs font-bold text-white mt-0.5">warehouse.fact_weather_readings</div>
+                    <div class="text-[11px] text-sky-200/80 mt-1">Grain: 1 city × 1 hour</div>
+                    <div class="text-[10px] font-mono text-emerald-300 mt-0.5">31 days × 120 = 3,720 rows</div>
+                  </div>
+                </foreignObject>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Pipeline Node Inspector -->
+          <div id="pipe-inspector" class="mt-4 rounded-2xl surface-subtle p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center transition-all">
+            <div class="lg:col-span-7 space-y-1.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="pi-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-400 border border-sky-400/30">Landing Table</span>
+                <span id="pi-file" class="font-mono text-xs text-mut">sql/01_schema.sql &amp; load_postgres.py</span>
+              </div>
+              <h3 id="pi-title" class="text-base sm:text-lg font-bold text-main font-mono">raw.weather_readings</h3>
+              <p id="pi-desc" class="text-sm text-sec leading-relaxed"></p>
+            </div>
+            <div class="lg:col-span-5">
+              <pre id="pi-code" class="code-surface rounded-xl p-3.5 text-xs font-mono overflow-x-auto leading-relaxed"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Why Employers Care Callout -->
+        <div class="mt-6 rounded-2xl p-5 sm:p-6 bg-gradient-to-r from-indigo-500/12 via-sky-500/10 to-emerald-500/12 border border-indigo-400/30 flex flex-col sm:flex-row items-start sm:items-center gap-4 reveal">
+          <div class="w-12 h-12 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center shrink-0 text-indigo-400">
+            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-main">Why Employers Care</h3>
+            <p class="text-sm text-sec mt-1 leading-relaxed">
+              SQL shows up in essentially every data engineering interview, and <strong>dimensional modeling (star schemas, grain, SCDs)</strong> is where most self-taught candidates fail. If you can draw your star schema on a whiteboard and explain SCD Type 2 using your own project, you are immediately ahead of most applicants.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         SECTION 2: 4-WEEK LEARNING ROADMAP (WEEKS 5-8)
+         ======================================================================== -->
+    <section id="roadmap" class="py-16 sm:py-20">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 reveal">
+          <div>
+            <span class="text-xs font-mono font-semibold uppercase tracking-widest text-sky-400">Section 02 • Structured Curriculum</span>
+            <h2 class="text-2xl sm:text-4xl font-extrabold text-main mt-1">4-Week Learning Roadmap</h2>
+            <p class="text-sm sm:text-base text-sec mt-2 max-w-2xl">Explore each week's core concepts in plain English paired with the exact Docker, SQL, and Python build steps (Steps 1–15).</p>
+          </div>
+          <div role="tablist" aria-label="Weekly Roadmap Tabs" class="inline-flex p-1.5 rounded-2xl surface-subtle gap-1 self-start md:self-auto flex-wrap">
+            <button role="tab" aria-selected="true" data-week="5" class="week-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer bg-sky-500 text-slate-950 shadow-md">Week 5</button>
+            <button role="tab" aria-selected="false" data-week="6" class="week-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer text-sec hover:text-main">Week 6</button>
+            <button role="tab" aria-selected="false" data-week="7" class="week-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer text-sec hover:text-main">Week 7</button>
+            <button role="tab" aria-selected="false" data-week="8" class="week-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer text-sec hover:text-main">Week 8</button>
+          </div>
+        </div>
+
+        <div id="week-content" class="glass-card rounded-3xl p-5 sm:p-8 reveal"></div>
+
+        <!-- Collapsible "Where to Learn" Resources -->
+        <div class="mt-6 glass-card rounded-2xl overflow-hidden reveal">
+          <button id="resources-toggle" type="button" aria-expanded="false"
+                  class="w-full px-5 sm:px-6 py-4 flex items-center justify-between text-left hover:bg-sky-500/5 transition-colors cursor-pointer">
+            <div class="flex items-center gap-3">
+              <span class="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                </svg>
+              </span>
+              <div>
+                <h3 class="text-sm sm:text-base font-bold text-main">Where to Learn — Curated Study Resources (10 Sources)</h3>
+                <p class="text-xs text-sec">Click to expand recommended courses, interactive drills, books, and design patterns</p>
+              </div>
+            </div>
+            <svg id="resources-chevron" class="w-5 h-5 text-sec transition-transform duration-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+          <div id="resources-panel" class="hidden px-5 sm:px-6 pb-6 pt-2 border-t border-slate-700/20">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
+              <div class="surface-subtle rounded-xl p-3.5">
+                <div class="text-xs font-bold text-sky-400">Weeks 5–6 Drills (max 45 min/day)</div>
+                <div class="text-sm font-semibold text-main mt-0.5">DataCamp: Associate Data Engineer in SQL</div>
+              </div>
+              <div class="surface-subtle rounded-xl p-3.5">
+                <div class="text-xs font-bold text-emerald-400">Week 5 • Fastest Free Interactive Basics</div>
+                <div class="text-sm font-semibold text-main mt-0.5">SQLBolt</div>
+              </div>
+              <div class="surface-subtle rounded-xl p-3.5">
+                <div class="text-xs font-bold text-sky-400">Weeks 5–6 • Statement Reference</div>
+                <div class="text-sm font-semibold text-main mt-0.5">PostgreSQL Tutorial</div>
+              </div>
+              <div class="surface-subtle rounded-xl p-3.5">
+                <div class="text-xs font-bold text-indigo-400">Weeks 6 &amp; 8 • Joins, Aggregates &amp; Windows</div>
+                <div class="text-sm font-semibold text-main mt-0.5">PostgreSQL Exercises</div>
+              </div>
+              <div class="surface-subtle rounded-xl p-3.5">
+                <div class="text-xs font-bold text-emerald-400">Week 7 • Grain, Facts, Surrogate Keys, SCD1/2</div>
+                <div class="text-sm font-semibold text-main mt-0.5">Kimball Dimensional Modeling Techniques</div>
+              </div>
+              <div class="surface-subtle rounded-xl p-3.5">
+                <div class="text-xs font-bold text-indigo-400">Week 8 • Analytical SQL Mastery</div>
+                <div class="text-sm font-semibold text-main mt-0.5">Mode: SQL Window Functions</div>
+              </div>
+              <div class="surface-subtle rounded-xl p-3.5">
+                <div class="text-xs font-bold text-amber-400">Week 8 • Chapters 1–2 Indexes</div>
+                <div class="text-sm font-semibold text-main mt-0.5">Use The Index, Luke!</div>
+              </div>
+              <div class="surface-subtle rounded-xl p-3.5">
+                <div class="text-xs font-bold text-sky-400">Weeks 7–8 • Book Chapters</div>
+                <div class="text-sm font-semibold text-main mt-0.5">Data Modeling &amp; SQL for Analytics</div>
+              </div>
+              <div class="surface-subtle rounded-xl p-3.5">
+                <div class="text-xs font-bold text-emerald-400">Week 7 • Fundamentals Book Ch. 8</div>
+                <div class="text-sm font-semibold text-main mt-0.5">Queries, Modeling &amp; Transformation + DE Design Patterns (Idempotency)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         SECTION 3: INTERACTIVE STAR SCHEMA EXPLORER & KIMBALL 4 STEPS
+         ======================================================================== -->
+    <section id="schema" class="py-16 sm:py-20">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="reveal">
+          <span class="text-xs font-mono font-semibold uppercase tracking-widest text-indigo-400">Section 03 • Dimensional Modeling</span>
+          <h2 class="text-2xl sm:text-4xl font-extrabold text-main mt-1">Star Schema Explorer &amp; Kimball's 4 Steps</h2>
+          <p class="text-sm sm:text-base text-sec mt-2 max-w-3xl">Professionals design on paper before writing DDL. Follow Kimball's four-step recipe, then click any table in the ER diagram to inspect its columns, keys, and design trade-offs.</p>
+        </div>
+
+        <!-- Kimball's 4 Steps Cards -->
+        <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 reveal">
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 relative overflow-hidden">
+            <div class="text-4xl font-black text-sky-400/15 absolute top-3 right-4 font-mono">01</div>
+            <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Step 1 • Business Process</div>
+            <h3 class="text-base font-bold text-main mt-2">Hourly weather observations</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">What business event are we measuring? Each city's recorded meteorological snapshot.</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 relative overflow-hidden">
+            <div class="text-4xl font-black text-indigo-400/15 absolute top-3 right-4 font-mono">02</div>
+            <div class="text-xs font-bold uppercase tracking-wider text-indigo-400">Step 2 • Grain</div>
+            <h3 class="text-base font-bold text-main mt-2">One city, one hour</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">Exact definition of ONE fact row. Enforced by <code class="font-mono text-indigo-400">PK (location_sk, reading_time)</code>.</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 relative overflow-hidden">
+            <div class="text-4xl font-black text-emerald-400/15 absolute top-3 right-4 font-mono">03</div>
+            <div class="text-xs font-bold uppercase tracking-wider text-emerald-400">Step 3 • Dimensions</div>
+            <h3 class="text-base font-bold text-main mt-2">Location &amp; Date</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">The context (where &amp; when): <code class="font-mono text-emerald-400">dim_location</code> (SCD2) and <code class="font-mono text-amber-400">dim_date</code> (calendar).</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 relative overflow-hidden">
+            <div class="text-4xl font-black text-amber-400/15 absolute top-3 right-4 font-mono">04</div>
+            <div class="text-xs font-bold uppercase tracking-wider text-amber-400">Step 4 • Facts</div>
+            <h3 class="text-base font-bold text-main mt-2">4 Numeric Measures</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed"><code class="font-mono">temperature_c</code>, <code class="font-mono">humidity_pct</code>, <code class="font-mono">precipitation_mm</code>, <code class="font-mono">wind_speed_kmh</code>.</p>
+          </div>
+        </div>
+
+        <!-- Interactive ER Diagram + Key Design Decisions Inspector -->
+        <div class="mt-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start reveal">
+          <div class="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div data-er="dim_date" class="er-card glass-card glass-card-interactive rounded-2xl overflow-hidden">
+              <div class="px-4 py-3 bg-amber-500/12 border-b border-amber-400/25 flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-amber-400">warehouse.dim_date</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">DIM</span>
+              </div>
+              <div class="p-3.5 font-mono text-[11.5px] space-y-1.5">
+                <div class="flex justify-between"><span class="text-amber-400 font-semibold">PK date_key</span><span class="text-mut">INTEGER</span></div>
+                <div class="flex justify-between"><span class="text-main">full_date</span><span class="text-mut">DATE UNIQUE</span></div>
+                <div class="flex justify-between"><span class="text-sec">year, quarter, month</span><span class="text-mut">SMALLINT</span></div>
+                <div class="flex justify-between"><span class="text-sec">month_name, day_name</span><span class="text-mut">TEXT</span></div>
+                <div class="flex justify-between"><span class="text-sec">day_of_month, day_of_week</span><span class="text-mut">SMALLINT</span></div>
+                <div class="flex justify-between"><span class="text-sec">is_weekend</span><span class="text-mut">BOOLEAN</span></div>
+              </div>
+            </div>
+
+            <div data-er="fact" class="er-card selected glass-card glass-card-interactive rounded-2xl overflow-hidden">
+              <div class="px-4 py-3 bg-indigo-500/15 border-b border-indigo-400/30 flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-indigo-400">warehouse.fact_weather_readings</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/25 text-indigo-300">FACT ★</span>
+              </div>
+              <div class="p-3.5 font-mono text-[11.5px] space-y-1.5">
+                <div class="flex justify-between"><span class="text-sky-400 font-semibold">PK/FK location_sk</span><span class="text-mut">BIGINT</span></div>
+                <div class="flex justify-between"><span class="text-amber-400 font-semibold">FK date_key</span><span class="text-mut">INTEGER</span></div>
+                <div class="flex justify-between"><span class="text-sky-400 font-semibold">PK reading_time</span><span class="text-mut">TIMESTAMPTZ</span></div>
+                <div class="flex justify-between"><span class="text-sec">hour_of_day (0–23 UTC)</span><span class="text-mut">SMALLINT</span></div>
+                <div class="flex justify-between"><span class="text-main">temperature_c, humidity_pct</span><span class="text-mut">NUMERIC(5,2)</span></div>
+                <div class="flex justify-between"><span class="text-main">precipitation_mm, wind_speed_kmh</span><span class="text-mut">NUMERIC(6,2)</span></div>
+              </div>
+            </div>
+
+            <div data-er="dim_location" class="er-card glass-card glass-card-interactive rounded-2xl overflow-hidden">
+              <div class="px-4 py-3 bg-emerald-500/12 border-b border-emerald-400/25 flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-emerald-400">warehouse.dim_location</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">SCD2 DIM</span>
+              </div>
+              <div class="p-3.5 font-mono text-[11.5px] space-y-1.5">
+                <div class="flex justify-between"><span class="text-emerald-400 font-semibold">PK location_sk</span><span class="text-mut">BIGINT IDENTITY</span></div>
+                <div class="flex justify-between"><span class="text-main">city, country, region</span><span class="text-mut">TEXT NOT NULL</span></div>
+                <div class="flex justify-between"><span class="text-sec">latitude, longitude</span><span class="text-mut">DOUBLE PRECISION</span></div>
+                <div class="flex justify-between"><span class="text-sec">timezone</span><span class="text-mut">TEXT NOT NULL</span></div>
+                <div class="flex justify-between"><span class="text-sec">valid_from, valid_to</span><span class="text-mut">TIMESTAMPTZ</span></div>
+                <div class="flex justify-between"><span class="text-emerald-400">is_current (Partial UQ)</span><span class="text-mut">BOOLEAN</span></div>
+              </div>
+            </div>
+
+            <div data-er="raw" class="er-card glass-card glass-card-interactive rounded-2xl overflow-hidden">
+              <div class="px-4 py-3 bg-sky-500/12 border-b border-sky-400/25 flex items-center justify-between">
+                <span class="font-mono text-xs font-bold text-sky-400">raw.weather_readings</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300">LANDING</span>
+              </div>
+              <div class="p-3.5 font-mono text-[11.5px] space-y-1.5">
+                <div class="flex justify-between"><span class="text-sky-400 font-semibold">PK city</span><span class="text-mut">TEXT NOT NULL</span></div>
+                <div class="flex justify-between"><span class="text-sky-400 font-semibold">PK reading_time</span><span class="text-mut">TIMESTAMPTZ</span></div>
+                <div class="flex justify-between"><span class="text-sec">latitude, longitude</span><span class="text-mut">DOUBLE PRECISION</span></div>
+                <div class="flex justify-between"><span class="text-sec">temperature_c, humidity_pct</span><span class="text-mut">NUMERIC(5,2)</span></div>
+                <div class="flex justify-between"><span class="text-sec">precipitation_mm, wind_speed_kmh</span><span class="text-mut">NUMERIC(6,2)</span></div>
+                <div class="flex justify-between"><span class="text-sec">loaded_at</span><span class="text-mut">DEFAULT now()</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="er-detail" class="lg:col-span-4 glass-card rounded-2xl p-5 sm:p-6 sticky top-24"></div>
+        </div>
+
+        <!-- Interactive Additive vs Non-Additive Mini-Widget -->
+        <div class="mt-8 glass-card rounded-3xl p-5 sm:p-7 border border-amber-400/25 reveal">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-400/30">
+                Classic Interview Question
+              </span>
+              <h3 class="text-lg sm:text-xl font-bold text-main mt-2">Interactive Lab: Additive vs. Non-Additive Measures</h3>
+              <p class="text-sm text-sec mt-1">Test aggregating 24 hourly Manila weather readings. Compare summing rainfall vs. accidentally summing temperature.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="btn-measure-rain" class="measure-btn px-4 py-2 rounded-xl text-xs font-bold bg-sky-500 text-slate-950 transition-all cursor-pointer">
+                Precipitation (mm)
+              </button>
+              <button type="button" id="btn-measure-temp" class="measure-btn px-4 py-2 rounded-xl text-xs font-bold surface-subtle text-sec hover:text-main transition-all cursor-pointer">
+                Temperature (°C)
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            <div class="lg:col-span-7 surface-subtle rounded-2xl p-4">
+              <div class="flex items-center justify-between text-xs text-sec mb-3">
+                <span id="measure-label" class="font-semibold text-main">24 Hourly Readings — Manila (precipitation_mm)</span>
+                <span class="font-mono text-[11px]">00:00 → 23:00</span>
+              </div>
+              <div id="measure-bars" class="h-28 flex items-end gap-1"></div>
+            </div>
+
+            <div class="lg:col-span-5 space-y-3">
+              <div class="flex gap-2">
+                <button type="button" id="btn-agg-sum" class="flex-1 py-2.5 px-3 rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer bg-indigo-500/20 border-indigo-400 text-indigo-300">
+                  Run SUM()
+                </button>
+                <button type="button" id="btn-agg-avg" class="flex-1 py-2.5 px-3 rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer surface-subtle text-sec hover:text-main">
+                  Run AVG()
+                </button>
+              </div>
+              <div id="measure-result" class="rounded-2xl p-4 border transition-all"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         SECTION 4: INTERACTIVE SCD TYPE 2 SIMULATOR & COMPARISON
+         ======================================================================== -->
+    <section id="scd2" class="py-16 sm:py-20">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="reveal">
+          <span class="text-xs font-mono font-semibold uppercase tracking-widest text-emerald-400">Section 04 • Historical Integrity</span>
+          <h2 class="text-2xl sm:text-4xl font-extrabold text-main mt-1">Slowly Changing Dimensions &amp; Live SCD Type 2 Simulator</h2>
+          <p class="text-sm sm:text-base text-sec mt-2 max-w-3xl">Suppose the Philippine government renames Manila's region from <strong>"Metro Manila"</strong> to <strong>"NCR"</strong>. How should your warehouse respond so historical reports stay truthful?</p>
+        </div>
+
+        <!-- SCD Type 0 / 1 / 2 / 3 Comparison Cards -->
+        <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 reveal">
+          <div class="glass-card glass-card-interactive rounded-2xl p-5">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-500/20 text-sec">Type 0</span>
+              <span class="text-[11px] font-semibold text-rose-400">Static</span>
+            </div>
+            <h3 class="text-base font-bold text-main mt-3">Never change</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">Ignores updates completely. The warehouse holds outdated attributes—<strong>wrong forever</strong>.</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-400">Type 1</span>
+              <span class="text-[11px] font-semibold text-amber-400">Overwrite</span>
+            </div>
+            <h3 class="text-base font-bold text-main mt-3">Overwrite the old value</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">Current info is accurate, but <strong>history is lost</strong>. Old reports silently change when re-run.</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 border-emerald-400/50 bg-emerald-500/5 relative">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-400">Type 2 ★</span>
+              <span class="text-[11px] font-semibold text-emerald-400">Our Choice</span>
+            </div>
+            <h3 class="text-base font-bold text-main mt-3">Close old row, insert new</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed"><strong>Full history preserved.</strong> Old facts remain linked to the old surrogate key; new facts use the new version.</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-indigo-500/20 text-indigo-400">Type 3</span>
+              <span class="text-[11px] font-semibold text-indigo-400">Extra Column</span>
+            </div>
+            <h3 class="text-base font-bold text-main mt-3">Add <code class="font-mono">previous_region</code></h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">Tracks current + previous value in the same row, giving only <strong>one level of history</strong>.</p>
+          </div>
+        </div>
+
+        <!-- Live Interactive SCD2 Simulator (Step 11) -->
+        <div class="mt-8 glass-card rounded-3xl p-5 sm:p-7 reveal">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-700/25">
+            <div>
+              <h3 class="text-lg sm:text-xl font-bold text-main flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                Step 11 Live Simulator: Watch SCD Type 2 Happen
+              </h3>
+              <p class="text-xs sm:text-sm text-sec mt-1">Trigger region changes inside a single PostgreSQL transaction (<code class="font-mono text-sky-400">now()</code> ensures zero gaps or overlaps between <code class="font-mono">old.valid_to</code> and <code class="font-mono">new.valid_from</code>).</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="scd-step-1" type="button" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all shadow-lg shadow-emerald-500/20 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                1. Rename Manila: Metro Manila → NCR
+              </button>
+              <button id="scd-step-2" type="button" disabled class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-indigo-500 hover:bg-indigo-400 text-white transition-all shadow-lg shadow-indigo-500/20 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                2. Revert Manila: NCR → Metro Manila
+              </button>
+              <button id="scd-reset" type="button" class="px-3.5 py-2.5 rounded-xl text-xs font-bold surface-subtle text-sec hover:text-main transition-all cursor-pointer">
+                Reset
+              </button>
+            </div>
+          </div>
+
+          <div id="scd-status" class="mt-4 px-4 py-3 rounded-xl bg-sky-500/10 border border-sky-400/25 text-xs sm:text-sm text-sec"></div>
+
+          <div class="mt-5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="font-mono text-xs font-bold text-emerald-400">warehouse.dim_location (WHERE city = 'Manila' ORDER BY valid_from)</span>
+              <span id="scd-row-count" class="font-mono text-xs text-mut">1 row • 1 current</span>
+            </div>
+            <div class="overflow-x-auto rounded-2xl border border-slate-700/25">
+              <table class="w-full text-left font-mono text-xs">
+                <thead class="surface-subtle text-sec">
+                  <tr>
+                    <th class="px-4 py-3">location_sk</th>
+                    <th class="px-4 py-3">city</th>
+                    <th class="px-4 py-3">region</th>
+                    <th class="px-4 py-3">valid_from</th>
+                    <th class="px-4 py-3">valid_to</th>
+                    <th class="px-4 py-3">is_current</th>
+                  </tr>
+                </thead>
+                <tbody id="scd-table-body" class="divide-y divide-slate-700/20"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <div class="lg:col-span-7 surface-subtle rounded-2xl p-4 sm:p-5">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <h4 class="text-sm font-bold text-main">Point-in-Time Join Resolution</h4>
+                <span class="font-mono text-[11px] text-sky-400">reading_time &gt;= valid_from AND &lt; valid_to</span>
+              </div>
+              <div id="pit-cards" class="space-y-2.5"></div>
+            </div>
+            <div class="lg:col-span-5 code-surface rounded-2xl p-4 font-mono text-[11.5px] leading-relaxed overflow-x-auto">
+              <div class="text-slate-400 text-[10px] uppercase tracking-wider mb-2">03_scd2_dim_location.sql (1 Transaction)</div>
+<pre><span class="sql-cmt">-- Step 1: Close changed current rows</span>
+<span class="sql-kw">UPDATE</span> warehouse.dim_location <span class="sql-kw">AS</span> d
+<span class="sql-kw">SET</span> valid_to = <span class="sql-fn">now</span>(), is_current = <span class="sql-kw">FALSE</span>
+<span class="sql-kw">FROM</span> stg_location <span class="sql-kw">AS</span> s
+<span class="sql-kw">WHERE</span> d.city = s.city <span class="sql-kw">AND</span> d.is_current
+  <span class="sql-kw">AND</span> (d.country, d.region, d.latitude,
+       d.longitude, d.timezone)
+  <span class="sql-kw">IS DISTINCT FROM</span>
+      (s.country, s.region, s.latitude,
+       s.longitude, s.timezone);
+
+<span class="sql-cmt">-- Step 2: Insert new current row</span>
+<span class="sql-kw">INSERT INTO</span> warehouse.dim_location (...)
+<span class="sql-kw">SELECT</span> s.*, <span class="sql-kw">CASE WHEN EXISTS</span>(...)
+  <span class="sql-kw">THEN</span> <span class="sql-fn">now</span>() <span class="sql-kw">ELSE</span> <span class="sql-str">'1900-01-01+00'</span> <span class="sql-kw">END</span>
+<span class="sql-kw">FROM</span> stg_location s
+<span class="sql-kw">WHERE NOT EXISTS</span> (... <span class="sql-kw">AND</span> is_current);</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         SECTION 5: INTERACTIVE ANALYTICS DASHBOARD & 10 WINDOW FUNCTION QUERIES
+         ======================================================================== -->
+    <section id="analytics" class="py-16 sm:py-20">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 reveal">
+          <div>
+            <span class="text-xs font-mono font-semibold uppercase tracking-widest text-sky-400">Section 05 • Analytical SQL</span>
+            <h2 class="text-2xl sm:text-4xl font-extrabold text-main mt-1">Interactive Analytics &amp; 10 Window Function Queries</h2>
+            <p class="text-sm sm:text-base text-sec mt-2 max-w-2xl"><code class="font-mono text-sky-400">GROUP BY</code> collapses 24 rows into 1. A <strong>window function</strong> keeps all 24 rows and adds a column computed across neighboring rows.</p>
+          </div>
+          <div class="flex items-center gap-2 surface-subtle p-1.5 rounded-2xl self-start md:self-auto">
+            <span class="text-xs font-semibold text-mut pl-2">City:</span>
+            <button type="button" data-city="Manila" class="city-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-sky-500 text-slate-950 transition-all cursor-pointer">Manila</button>
+            <button type="button" data-city="Cebu" class="city-btn px-3.5 py-1.5 rounded-xl text-xs font-bold text-sec hover:text-main transition-all cursor-pointer">Cebu</button>
+            <button type="button" data-city="Tokyo" class="city-btn px-3.5 py-1.5 rounded-xl text-xs font-bold text-sec hover:text-main transition-all cursor-pointer">Tokyo</button>
+          </div>
+        </div>
+
+        <!-- Window Function Anatomy Strip -->
+        <div class="mt-6 code-surface rounded-2xl p-4 sm:p-5 overflow-x-auto reveal">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Anatomy of a Window Function</div>
+          <div class="font-mono text-xs sm:text-sm flex flex-wrap items-center gap-1.5 leading-loose">
+            <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30" title="What to compute">AVG(temperature_c)</span>
+            <span class="text-slate-400 font-bold">OVER (</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30" title="Separate groups">PARTITION BY city</span>
+            <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-400/30" title="Order inside each group">ORDER BY reading_time</span>
+            <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30" title="Which rows to include (frame)">ROWS BETWEEN 23 PRECEDING AND CURRENT ROW</span>
+            <span class="text-slate-400 font-bold">)</span>
+          </div>
+        </div>
+
+        <!-- Interactive Charts Grid -->
+        <div class="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 reveal">
+          <div class="lg:col-span-12 glass-card rounded-3xl p-5 sm:p-6">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+              <div>
+                <h3 class="text-base sm:text-lg font-bold text-main">Chart 1: Hourly Temp vs. 24-Hour Moving Average <span class="font-mono text-xs text-sky-400">(Q4)</span></h3>
+                <p class="text-xs text-sec mt-0.5">Smooths hourly fluctuations using <code class="font-mono">ROWS BETWEEN 23 PRECEDING AND CURRENT ROW</code> across 48 hours.</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <div class="px-3 py-1.5 rounded-xl bg-amber-500/12 border border-amber-400/30 text-xs">
+                  <span class="text-amber-400 font-bold">Q2 Hottest Hour (ROW_NUMBER):</span>
+                  <span id="stat-hottest" class="font-mono font-bold text-main ml-1">--</span>
+                </div>
+                <div class="px-3 py-1.5 rounded-xl bg-indigo-500/12 border border-indigo-400/30 text-xs">
+                  <span class="text-indigo-400 font-bold">Q3 Max 1h Jump (LAG):</span>
+                  <span id="stat-jump" class="font-mono font-bold text-main ml-1">--</span>
+                </div>
+              </div>
+            </div>
+            <div class="relative h-64 sm:h-72 w-full">
+              <canvas id="chart-temp-ma"></canvas>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 glass-card rounded-3xl p-5 sm:p-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <div>
+                <h3 id="chart2-title" class="text-base font-bold text-main">Chart 2: Hourly Rain &amp; Running Total <span class="font-mono text-xs text-emerald-400">(Q5)</span></h3>
+                <p id="chart2-sub" class="text-xs text-sec mt-0.5"><code class="font-mono">SUM(precipitation_mm) OVER (PARTITION BY city, date_key ORDER BY reading_time)</code></p>
+              </div>
+              <div class="inline-flex p-1 rounded-xl surface-subtle gap-1 self-start sm:self-auto shrink-0">
+                <button id="btn-c2-running" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950 cursor-pointer">Q5 Running</button>
+                <button id="btn-c2-rank" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-sec hover:text-main cursor-pointer">Q6 DENSE_RANK</button>
+              </div>
+            </div>
+            <div class="relative h-64 w-full">
+              <canvas id="chart-rain"></canvas>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 glass-card rounded-3xl p-5 sm:p-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+              <div>
+                <h3 class="text-base font-bold text-main">Chart 3: Avg Temp by Hour — Time Zones Done Right <span class="font-mono text-xs text-amber-400">(Q8)</span></h3>
+                <p id="tz-callout" class="text-xs text-emerald-400 mt-0.5 font-medium">Local Time: Manila peaks accurately at 14:00 (2 PM).</p>
+              </div>
+              <div class="inline-flex p-1 rounded-xl surface-subtle gap-1 self-start sm:self-auto shrink-0">
+                <button id="btn-tz-local" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-500 text-slate-950 cursor-pointer">AT TIME ZONE</button>
+                <button id="btn-tz-utc" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-sec hover:text-main cursor-pointer">Raw UTC</button>
+              </div>
+            </div>
+            <div class="relative h-64 w-full">
+              <canvas id="chart-tz"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- 10 SQL Queries Interactive Explorer -->
+        <div class="mt-10 glass-card rounded-3xl p-5 sm:p-7 reveal">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+            <div>
+              <h3 class="text-lg sm:text-xl font-bold text-main">sql/10_analysis.sql — Interactive Query Explorer</h3>
+              <p class="text-xs sm:text-sm text-sec mt-0.5">Filter by SQL technique, inspect plain-English takeaways, and copy ready-to-run PostgreSQL queries.</p>
+            </div>
+            <div class="flex flex-wrap gap-1.5" id="query-filters">
+              <button type="button" data-qcat="all" class="q-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-500 text-slate-950 cursor-pointer">All (10)</button>
+              <button type="button" data-qcat="rank" class="q-filter px-3 py-1.5 rounded-xl text-xs font-bold surface-subtle text-sec hover:text-main cursor-pointer">Ranking &amp; Buckets</button>
+              <button type="button" data-qcat="lag" class="q-filter px-3 py-1.5 rounded-xl text-xs font-bold surface-subtle text-sec hover:text-main cursor-pointer">LAG Offsets</button>
+              <button type="button" data-qcat="frame" class="q-filter px-3 py-1.5 rounded-xl text-xs font-bold surface-subtle text-sec hover:text-main cursor-pointer">Frames &amp; Running</button>
+              <button type="button" data-qcat="core" class="q-filter px-3 py-1.5 rounded-xl text-xs font-bold surface-subtle text-sec hover:text-main cursor-pointer">Aggregates, TZ &amp; SCD2</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div id="query-list" class="lg:col-span-5 space-y-2 max-h-[460px] overflow-y-auto pr-1"></div>
+            <div id="query-viewer" class="lg:col-span-7 flex flex-col"></div>
+          </div>
+        </div>
+
+        <!-- 4 Self-Challenge Queries -->
+        <div class="mt-6 glass-card rounded-3xl p-5 sm:p-6 border border-indigo-400/25 reveal">
+          <div class="flex items-center gap-2.5 mb-4">
+            <span class="w-8 h-8 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold text-sm">⚡</span>
+            <div>
+              <h3 class="text-base sm:text-lg font-bold text-main">4 Self-Challenge Queries (Write Without Looking Anything Up)</h3>
+              <p class="text-xs text-sec">Click any challenge to reveal a subtle architectural hint.</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="challenge-card surface-subtle rounded-2xl p-4 cursor-pointer hover:border-indigo-400/40 transition-all" data-hint="Aggregate daily MAX(temperature_c) - MIN(temperature_c) per city/day in a CTE, then AVG(daily_range) GROUP BY city.">
+              <div class="text-xs font-mono font-bold text-indigo-400">Challenge 1</div>
+              <div class="text-sm font-semibold text-main mt-1">Which city has the largest daily temperature range (<code class="font-mono">max − min</code>), on average?</div>
+              <div class="hint-text hidden mt-2 pt-2 border-t border-slate-700/25 text-xs text-sky-400"></div>
+            </div>
+            <div class="challenge-card surface-subtle rounded-2xl p-4 cursor-pointer hover:border-indigo-400/40 transition-all" data-hint="Filter precipitation_mm > 0, assign ROW_NUMBER() per city ordered by reading_time, and subtract (rn * INTERVAL '1 hour') from reading_time to form identical island keys.">
+              <div class="text-xs font-mono font-bold text-indigo-400">Challenge 2</div>
+              <div class="text-sm font-semibold text-main mt-1">For each city, find the longest run of consecutive rainy hours ("gaps &amp; islands" with <code class="font-mono">ROW_NUMBER</code>).</div>
+              <div class="hint-text hidden mt-2 pt-2 border-t border-slate-700/25 text-xs text-sky-400"></div>
+            </div>
+            <div class="challenge-card surface-subtle rounded-2xl p-4 cursor-pointer hover:border-indigo-400/40 transition-all" data-hint="JOIN warehouse.dim_date d ON d.date_key = f.date_key, then GROUP BY l.city, d.is_weekend and compute ROUND(AVG(f.temperature_c), 2).">
+              <div class="text-xs font-mono font-bold text-indigo-400">Challenge 3</div>
+              <div class="text-sm font-semibold text-main mt-1">Weekend vs. weekday average temperature using <code class="font-mono">dim_date.is_weekend</code>.</div>
+              <div class="hint-text hidden mt-2 pt-2 border-t border-slate-700/25 text-xs text-sky-400"></div>
+            </div>
+            <div class="challenge-card surface-subtle rounded-2xl p-4 cursor-pointer hover:border-indigo-400/40 transition-all" data-hint="Use ROW_NUMBER() OVER (PARTITION BY l.city ORDER BY f.wind_speed_kmh DESC NULLS LAST) AS rn inside a CTE, then filter WHERE rn <= 3.">
+              <div class="text-xs font-mono font-bold text-indigo-400">Challenge 4</div>
+              <div class="text-sm font-semibold text-main mt-1">The 3 windiest hours per city across the whole period.</div>
+              <div class="hint-text hidden mt-2 pt-2 border-t border-slate-700/25 text-xs text-sky-400"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         SECTION 6: PYTHON LOADER ARCHITECTURE, PERFORMANCE & TESTING
+         ======================================================================== -->
+    <section id="loader" class="py-16 sm:py-20">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="reveal">
+          <span class="text-xs font-mono font-semibold uppercase tracking-widest text-emerald-400">Section 06 • Production Engineering</span>
+          <h2 class="text-2xl sm:text-4xl font-extrabold text-main mt-1">Python Loader Architecture, Performance &amp; Testing</h2>
+          <p class="text-sm sm:text-base text-sec mt-2 max-w-3xl">Five foundational engineering patterns inside <code class="font-mono text-sky-400">weather_pipeline/load_postgres.py</code>, backed by <code class="font-mono">EXPLAIN ANALYZE</code> query inspection and real-database integration tests.</p>
+        </div>
+
+        <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 reveal">
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 flex flex-col">
+            <span class="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-400 font-mono font-bold text-sm flex items-center justify-center">01</span>
+            <h3 class="text-sm font-bold text-main mt-3">Parameterized Queries</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed flex-1">Uses <code class="font-mono text-sky-400">%(city)s</code> placeholders with <code class="font-mono">psycopg</code>—never f-strings—preventing SQL injection completely.</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 flex flex-col">
+            <span class="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-400 font-mono font-bold text-sm flex items-center justify-center">02</span>
+            <h3 class="text-sm font-bold text-main mt-3">Upsert with EXCLUDED</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed flex-1"><code class="font-mono text-sky-400">ON CONFLICT (city, reading_time) DO UPDATE</code> updates existing raw rows cleanly so reloads never duplicate data.</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 flex flex-col">
+            <span class="w-9 h-9 rounded-xl bg-indigo-500/15 text-indigo-400 font-mono font-bold text-sm flex items-center justify-center">03</span>
+            <h3 class="text-sm font-bold text-main mt-3">ACID Transactions</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed flex-1">Connects with <code class="font-mono">autocommit=True</code> and wraps writes in <code class="font-mono text-indigo-400">with conn.transaction():</code> for all-or-nothing atomicity.</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 flex flex-col">
+            <span class="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 font-mono font-bold text-sm flex items-center justify-center">04</span>
+            <h3 class="text-sm font-bold text-main mt-3">Delete + Insert / Day</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed flex-1">Idempotent batch pattern: deletes one <code class="font-mono">date_key</code> and re-inserts inside one transaction (<code class="font-mono">31d × 120 = 3,720</code> rows).</p>
+          </div>
+          <div class="glass-card glass-card-interactive rounded-2xl p-5 flex flex-col">
+            <span class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 font-mono font-bold text-sm flex items-center justify-center">05</span>
+            <h3 class="text-sm font-bold text-main mt-3">Point-in-Time &amp; DQ Checks</h3>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed flex-1">Uses <code class="font-mono text-amber-400">ON COMMIT DROP</code> temp staging table, point-in-time joins, and alerts if <code class="font-mono">fact_rows != len(readings)</code>.</p>
+          </div>
+        </div>
+
+        <div class="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6 reveal">
+          <!-- EXPLAIN ANALYZE Interactive Card -->
+          <div class="glass-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between">
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 class="text-lg font-bold text-main">Query Plans: EXPLAIN ANALYZE</h3>
+                <div class="inline-flex p-1 rounded-xl surface-subtle gap-1">
+                  <button id="btn-plan-idx" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950 cursor-pointer">With Index</button>
+                  <button id="btn-plan-seq" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-sec hover:text-main cursor-pointer">Without Index</button>
+                </div>
+              </div>
+              <p class="text-xs sm:text-sm text-sec leading-relaxed">
+                Read plans from the <strong>most indented line upwards</strong>. On tiny tables, PostgreSQL may prefer a <code class="font-mono">Seq Scan</code>; at scale, <code class="font-mono text-emerald-400">ix_fact_weather_date_key</code> jumps straight to matching rows.
+              </p>
+
+              <pre id="explain-box" class="mt-4 code-surface rounded-2xl p-4 font-mono text-[11.5px] leading-relaxed overflow-x-auto"></pre>
+            </div>
+
+            <div class="mt-4 pt-4 border-t border-slate-700/20 flex items-center justify-between text-xs text-sec">
+              <span>Trade-off: Indexes speed up reads, slightly slow down writes.</span>
+              <span class="font-mono text-sky-400 font-semibold">Step 13</span>
+            </div>
+          </div>
+
+          <!-- Integration Tests Card -->
+          <div class="glass-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <h3 class="text-lg font-bold text-main">Integration Tests: <span class="font-mono text-sky-400 text-sm">test_load_postgres.py</span></h3>
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-400/30">22 PASSED</span>
+              </div>
+              <p class="text-xs sm:text-sm text-sec leading-relaxed">
+                Unlike Phase 1 unit tests, integration tests verify your Python code and real PostgreSQL container working together without touching production data.
+              </p>
+
+              <div class="mt-4 space-y-2.5 text-xs">
+                <div class="surface-subtle rounded-xl p-3 flex items-start gap-2.5">
+                  <span class="text-emerald-400 font-bold mt-0.5">✓</span>
+                  <div><strong class="text-main">Isolated <code class="font-mono text-sky-400">weather_test</code> DB:</strong> Wiped cleanly before every test via <code class="font-mono">DROP SCHEMA IF EXISTS raw, warehouse CASCADE</code>.</div>
+                </div>
+                <div class="surface-subtle rounded-xl p-3 flex items-start gap-2.5">
+                  <span class="text-amber-400 font-bold mt-0.5">↷</span>
+                  <div><strong class="text-main">Graceful <code class="font-mono text-amber-400">pytest.skip</code>:</strong> If Docker is stopped, DB tests report <code class="font-mono">18 passed, 4 skipped</code> instead of crashing CI/local runs.</div>
+                </div>
+                <div class="surface-subtle rounded-xl p-3 flex items-start gap-2.5">
+                  <span class="text-indigo-400 font-bold mt-0.5">★</span>
+                  <div><strong class="text-main">4 Core Assertions:</strong> <code class="font-mono">dim_date</code> accuracy, SCD2 no-op vs rename history, fact load idempotency (120 rows after 2 runs), and point-in-time join truthfulness + CSV round-trip test.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-4 code-surface rounded-xl px-3.5 py-2.5 font-mono text-[11px] flex items-center justify-between gap-2">
+              <span class="text-emerald-300 truncate">$ uv run pytest -v &amp;&amp; uv run ruff check &amp;&amp; uv run mypy weather_pipeline</span>
+              <button type="button" data-copy="uv run pytest -v && uv run ruff check && uv run ruff format && uv run mypy weather_pipeline"
+                      class="copy-btn shrink-0 px-2 py-1 rounded bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-slate-300 transition-colors cursor-pointer">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================
+         SECTION 7: BREAK IT ON PURPOSE LAB, SOS TROUBLESHOOTING & READINESS
+         ======================================================================== -->
+    <section id="lab" class="py-16 sm:py-20">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="reveal">
+          <span class="text-xs font-mono font-semibold uppercase tracking-widest text-rose-400">Section 07 • Chaos Engineering &amp; Readiness</span>
+          <h2 class="text-2xl sm:text-4xl font-extrabold text-main mt-1">"Break It on Purpose" Lab (7 Experiments)</h2>
+          <p class="text-sm sm:text-base text-sec mt-2 max-w-3xl">The fastest way to trust constraints, transactions, and parameterized SQL is to deliberately sabotage them. Click any card to inspect the failure and engineering takeaway.</p>
+        </div>
+
+        <div id="break-grid" class="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 reveal"></div>
+
+        <!-- Searchable SOS Troubleshooting -->
+        <div class="mt-12 glass-card rounded-3xl p-5 sm:p-7 reveal">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+            <div>
+              <h3 class="text-lg sm:text-xl font-bold text-main flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-lg bg-rose-500/20 text-rose-400 text-xs font-mono font-bold">SOS</span>
+                Troubleshooting Guide (8 Common Issues)
+              </h3>
+              <p class="text-xs sm:text-sm text-sec mt-0.5">Search by error message, Docker symptom, or Python exception.</p>
+            </div>
+            <div class="relative w-full md:w-80">
+              <svg class="w-4 h-4 text-mut absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
+              </svg>
+              <input id="sos-search" type="search" placeholder="Filter issues (e.g. 5432, Decimal, 400)..."
+                     class="w-full pl-10 pr-4 py-2.5 rounded-xl surface-subtle text-sm text-main placeholder:text-slate-500 focus:outline-none focus:border-sky-400" />
+            </div>
+          </div>
+
+          <div id="sos-list" class="space-y-2.5"></div>
+          <div id="sos-empty" class="hidden text-center py-8 text-sm text-mut">No matching troubleshooting items found.</div>
+        </div>
+
+        <!-- Definition of Done Checklist + Interview Talking Points -->
+        <div class="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start reveal">
+          <div class="lg:col-span-7 glass-card rounded-3xl p-5 sm:p-7">
+            <div class="flex items-center justify-between gap-4 mb-3">
+              <div>
+                <h3 class="text-lg sm:text-xl font-bold text-main">Definition of Done (Phase 2)</h3>
+                <p class="text-xs text-sec mt-0.5">Check off your milestones—progress is saved locally in your browser.</p>
+              </div>
+              <div class="text-right">
+                <span id="dod-percent" class="text-xl font-extrabold font-mono text-emerald-400">0%</span>
+                <div id="dod-count" class="text-[11px] text-mut font-mono">0 / 8 complete</div>
+              </div>
+            </div>
+
+            <div class="w-full h-2.5 rounded-full bg-slate-800/70 overflow-hidden mb-5">
+              <div id="dod-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-sky-400 via-indigo-400 to-emerald-400 transition-all duration-500"></div>
+            </div>
+
+            <div id="dod-list" class="space-y-2.5"></div>
+          </div>
+
+          <div class="lg:col-span-5 glass-card rounded-3xl p-5 sm:p-7 border border-sky-400/35 bg-gradient-to-b from-sky-500/8 to-indigo-500/8">
+            <div class="flex items-center justify-between gap-2 mb-4">
+              <span class="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-400 border border-sky-400/30">
+                Interview Elevator Pitch
+              </span>
+              <button id="copy-pitch-btn" type="button"
+                      class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-bold transition-all shadow-lg shadow-sky-500/20 cursor-pointer">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                Copy Pitch
+              </button>
+            </div>
+
+            <h3 class="text-lg font-bold text-main mb-3">Interview Talking Points</h3>
+
+            <blockquote id="interview-pitch" class="text-sm text-main leading-relaxed italic surface-subtle rounded-2xl p-4 border-l-4 border-l-sky-400">
+              "I modeled hourly weather data as a Kimball star schema with a grain of one city per hour. The location dimension is SCD Type 2 with surrogate keys, valid-from/valid-to ranges and a partial unique index guaranteeing one current row per city. Facts are loaded with a point-in-time join, so each reading links to the dimension version that was valid when it was observed. Loads are idempotent: raw data is upserted, and facts are delete-and-insert per day inside a single transaction. I verified both SCD2 behavior and idempotency with integration tests against a real PostgreSQL instance. I also know which measures are additive: precipitation is summed, temperature is averaged."
+            </blockquote>
+
+            <div class="mt-4 flex flex-wrap gap-2">
+              <span class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400">Kimball Star Schema</span>
+              <span class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-sky-500/10 text-sky-400">Point-in-Time Join</span>
+              <span class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-400">Idempotent Loads</span>
+              <span class="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-400">Additive vs Non-Additive</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-slate-700/20 py-8 text-center text-xs text-mut">
+    <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div>Data Engineering Portfolio • <strong class="text-sec">Phase 2 (Weeks 5–8)</strong>: PostgreSQL 16, Star Schema, SCD Type 2 &amp; Window Functions</div>
+      <a href="#pipeline" class="text-sky-400 hover:underline font-semibold">Back to Top ↑</a>
+    </div>
+  </footer>
+
+  <!-- ========================================================================
+       INTERACTIVE APPLICATION SCRIPT
+       ======================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* ----------------------------------------------------------------------
+         0. UTILITIES: Safe LocalStorage, HTML Escaping, Toast & Clipboard Copy
+         ---------------------------------------------------------------------- */
+      const safeStorage = {
+        get(key, fallback) {
+          try {
+            const val = window.localStorage.getItem(key);
+            return val !== null ? JSON.parse(val) : fallback;
+          } catch (_) {
+            return fallback;
+          }
+        },
+        set(key, val) {
+          try {
+            window.localStorage.setItem(key, JSON.stringify(val));
+          } catch (_) {}
+        }
+      };
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const toast = document.getElementById('toast');
+        const toastMsg = document.getElementById('toast-msg');
+        if (!toast || !toastMsg) return;
+        toastMsg.textContent = msg;
+        toast.classList.remove('opacity-0', 'translate-y-3');
+        toast.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-3');
+          toast.classList.remove('opacity-100', 'translate-y-0');
+        }, 2400);
+      }
+
+      function copyText(text, successMsg) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.top = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast(successMsg || 'Copied to clipboard!');
+        } catch (_) {
+          showToast('Select and copy manually.');
+        }
+      }
+
+      /* ----------------------------------------------------------------------
+         1. THEME TOGGLE, SCROLL PROGRESS, MOBILE MENU & REVEAL OBSERVER
+         ---------------------------------------------------------------------- */
+      const htmlEl = document.documentElement;
+      const themeToggleBtn = document.getElementById('theme-toggle');
+      const iconSun = document.getElementById('icon-sun');
+      const iconMoon = document.getElementById('icon-moon');
+      let chartsStateReady = false;
+
+      function applyTheme(mode) {
+        const isLight = mode === 'light';
+        htmlEl.classList.toggle('light-mode', isLight);
+        iconSun.classList.toggle('hidden', isLight);
+        iconMoon.classList.toggle('hidden', !isLight);
+        safeStorage.set('p2_theme', mode);
+        if (chartsStateReady) {
+          rebuildAllCharts();
+        }
+      }
+
+      applyTheme(safeStorage.get('p2_theme', 'dark'));
+
+      themeToggleBtn.addEventListener('click', () => {
+        const next = htmlEl.classList.contains('light-mode') ? 'dark' : 'light';
+        applyTheme(next);
+      });
+
+      // Mobile menu drawer
+      const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+      const mobileMenu = document.getElementById('mobile-menu');
+      const hamburgerOpen = document.getElementById('hamburger-open');
+      const hamburgerClose = document.getElementById('hamburger-close');
+
+      function setMobileMenu(open) {
+        mobileMenu.classList.toggle('hidden', !open);
+        hamburgerOpen.classList.toggle('hidden', open);
+        hamburgerClose.classList.toggle('hidden', !open);
+        mobileMenuBtn.setAttribute('aria-expanded', String(open));
+      }
+
+      mobileMenuBtn.addEventListener('click', () => {
+        setMobileMenu(mobileMenu.classList.contains('hidden'));
+      });
+
+      document.querySelectorAll('.mobile-nav-link').forEach((link) => {
+        link.addEventListener('click', () => setMobileMenu(false));
+      });
+
+      // Scroll progress bar & active navigation link
+      const progressEl = document.getElementById('scroll-progress');
+      const sections = Array.from(document.querySelectorAll('main section[id]'));
+      const navLinks = Array.from(document.querySelectorAll('.nav-link'));
+
+      function updateScrollUI() {
+        const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = docHeight > 0 ? Math.min(100, Math.max(0, (window.scrollY / docHeight) * 100)) : 0;
+        progressEl.style.width = pct + '%';
+
+        let currentId = sections[0] ? sections[0].id : '';
+        const offset = window.scrollY + 140;
+        sections.forEach((sec) => {
+          if (sec.offsetTop <= offset) currentId = sec.id;
+        });
+
+        navLinks.forEach((link) => {
+          const isMatch = link.getAttribute('href') === '#' + currentId;
+          link.classList.toggle('active', isMatch);
+        });
+      }
+
+      window.addEventListener('scroll', updateScrollUI, { passive: true });
+      updateScrollUI();
+
+      // Scroll reveal animations with graceful fallback
+      const revealEls = document.querySelectorAll('.reveal');
+      if ('IntersectionObserver' in window) {
+        const revealObserver = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add('visible');
+                revealObserver.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.08, rootMargin: '0px 0px -30px 0px' }
+        );
+        revealEls.forEach((el) => revealObserver.observe(el));
+      } else {
+        revealEls.forEach((el) => el.classList.add('visible'));
+      }
+
+      /* ----------------------------------------------------------------------
+         2. INTERACTIVE PIPELINE NODE INSPECTOR (SECTION 1)
+         ---------------------------------------------------------------------- */
+      const PIPE_NODES = {
+        postgres: {
+          badge: 'Docker + Secrets',
+          file: '.env & docker run (Step 1)',
+          title: 'weather-postgres (PostgreSQL 16)',
+          desc: 'Dedicated PostgreSQL 16 container on port 5432 using --env-file .env (kept out of git via .gitignore) and a named Docker volume weather_pgdata so tables survive container rebuilds.',
+          code: `docker run -d --name weather-postgres \\
+  --env-file .env -p 5432:5432 \\
+  -v weather_pgdata:/var/lib/postgresql/data \\
+  postgres:16`
+        },
+        csv: {
+          badge: 'Phase 1 Output',
+          file: 'weather_pipeline/storage.py (Step 8)',
+          title: 'data/processed/weather_YYYY-MM-DD.csv',
+          desc: 'CSVs store empty strings instead of NULL. read_readings_csv() converts empty cells back to None and re-validates every single row with Pydantic WeatherReading.model_validate().',
+          code: `WeatherReading.model_validate({
+  k: (v if v != "" else None)
+  for k, v in row.items()
+})`
+        },
+        raw: {
+          badge: 'Landing Table',
+          file: 'sql/01_schema.sql & load_postgres.py',
+          title: 'raw.weather_readings',
+          desc: 'Stores hourly observations exactly as they arrived from Phase 1. Separating raw from warehouse lets you rebuild the entire star schema anytime. Composite PK (city, reading_time) powers idempotent upserts.',
+          code: `INSERT INTO raw.weather_readings (...)
+VALUES (%(city)s, ..., %(wind_speed_kmh)s)
+ON CONFLICT (city, reading_time) DO UPDATE SET
+  temperature_c = EXCLUDED.temperature_c,
+  loaded_at     = now();`
+        },
+        config: {
+          badge: 'Source of Truth',
+          file: 'weather_pipeline/config.py & load_postgres.py',
+          title: 'config.py CITIES → stg_location',
+          desc: 'sync_dim_location() copies today\'s city metadata into a session-safe TEMP TABLE stg_location (...) ON COMMIT DROP before executing the SCD Type 2 merge inside one transaction.',
+          code: `CREATE TEMP TABLE stg_location (
+  city TEXT, country TEXT, region TEXT,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION, timezone TEXT
+) ON COMMIT DROP;`
+        },
+        dim_loc: {
+          badge: 'SCD Type 2 Dimension',
+          file: 'sql/01_schema.sql & 03_scd2_dim_location.sql',
+          title: 'warehouse.dim_location',
+          desc: 'Tracks full attribute history with surrogate key location_sk (IDENTITY), valid_from / valid_to ranges (default 9999-12-31), and a partial unique index (WHERE is_current) allowing at most one active row per city.',
+          code: `CREATE UNIQUE INDEX IF NOT EXISTS
+  uq_dim_location_current
+ON warehouse.dim_location (city)
+WHERE is_current;`
+        },
+        gen: {
+          badge: 'SQL Series Generator',
+          file: 'sql/02_dim_date.sql (Step 5)',
+          title: 'generate_series(2020-01-01 → 2030-12-31)',
+          desc: 'One PostgreSQL statement generates ~4,018 calendar rows (11 years) using FMMonth / FMDay (removing trailing spaces) and ISODOW IN (6, 7) for weekend flags.',
+          code: `FROM generate_series(
+  DATE '2020-01-01',
+  DATE '2030-12-31',
+  INTERVAL '1 day'
+) AS g(d)
+ON CONFLICT (date_key) DO NOTHING;`
+        },
+        dim_date: {
+          badge: 'Calendar Dimension',
+          file: 'sql/01_schema.sql & 02_dim_date.sql',
+          title: 'warehouse.dim_date',
+          desc: 'Pre-built calendar dimension keyed by integer YYYYMMDD (e.g. 20261109). Turns business questions like "weekends vs. weekdays" or "Q3 vs. Q4" into simple joins without repeated date math.',
+          code: `SELECT day_name, is_weekend
+FROM warehouse.dim_date
+WHERE date_key = 20261108;
+-- ('Sunday', true)`
+        },
+        fact: {
+          badge: 'Star Schema Center',
+          file: 'sql/01_schema.sql & load_postgres.py',
+          title: 'warehouse.fact_weather_readings',
+          desc: 'Grain: one city, one hour. Loaded via atomic delete + insert per date_key and a point-in-time join against dim_location so historical readings always match the dimension version valid at reading_time.',
+          code: `JOIN warehouse.dim_location AS l
+  ON l.city = r.city
+ AND r.reading_time >= l.valid_from
+ AND r.reading_time <  l.valid_to
+WHERE (r.reading_time AT TIME ZONE 'UTC')::DATE
+      = %(target_date)s;`
+        }
+      };
+
+      function selectPipeNode(key) {
+        const info = PIPE_NODES[key] || PIPE_NODES.raw;
+        document.getElementById('pi-badge').textContent = info.badge;
+        document.getElementById('pi-file').textContent = info.file;
+        document.getElementById('pi-title').textContent = info.title;
+        document.getElementById('pi-desc').textContent = info.desc;
+        document.getElementById('pi-code').textContent = info.code;
+
+        document.querySelectorAll('.pipe-node').forEach((n) => {
+          n.classList.toggle('selected', n.dataset.node === key);
+        });
+      }
+
+      document.querySelectorAll('.pipe-node').forEach((el) => {
+        el.addEventListener('click', () => selectPipeNode(el.dataset.node));
+      });
+
+      document.querySelectorAll('.deliverable-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectPipeNode(btn.dataset.pipe);
+          document.getElementById('pipe-inspector').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      });
+
+      selectPipeNode('raw');
+
+      /* ----------------------------------------------------------------------
+         3. 4-WEEK LEARNING ROADMAP TABS & RESOURCES ACCORDION (SECTION 2)
+         ---------------------------------------------------------------------- */
+      const WEEKS_DATA = {
+        5: {
+          title: 'Week 5: Relational Database & SQL Basics',
+          focus: 'Build Steps 1–2: Dedicated Postgres 16 container, .env secrets, DBeaver connection & constraint warm-up',
+          badge: 'Foundation',
+          concepts: [
+            ['Database, schema, table, row, column', 'A database holds schemas (folders), which hold tables (spreadsheets with strict rules).'],
+            ['Data types (INTEGER, BIGINT, NUMERIC(p,s), DOUBLE PRECISION, TEXT, DATE, TIMESTAMPTZ, BOOLEAN)', 'Every column has one strict type. TIMESTAMPTZ stores real event moments with time zone awareness.'],
+            ['SELECT, FROM, WHERE, ORDER BY, LIMIT', 'Reading, filtering, sorting, and slicing data cleanly.'],
+            ['INSERT, UPDATE, DELETE', 'Modifying records safely inside tables.'],
+            ['NULL & three-valued logic (IS NULL, IS DISTINCT FROM)', 'NULL means "unknown". NULL = NULL is NOT true—always use IS NULL or IS DISTINCT FROM.'],
+            ['CREATE TABLE & Constraints (PK, NOT NULL, UNIQUE, FK, CHECK)', 'Free database bodyguards that refuse invalid data no matter which program writes it.']
+          ],
+          steps: [
+            { num: 'Step 1', name: 'Dedicated Postgres 16 Container + Safe .env', detail: 'Stop pg-practice, create .env (git-ignored) + .env.example (committed), launch weather-postgres with named volume weather_pgdata.' },
+            { num: 'Step 2', name: 'Connect DBeaver & Test Constraints', detail: 'Create practice_cities (Manila, Cebu, Tokyo), intentionally trigger PRIMARY KEY and CHECK (population > 0) violations, then drop it.' }
+          ]
+        },
+        6: {
+          title: 'Week 6: Combining, Summarizing & Star Schema DDL',
+          focus: 'Build Steps 3–5: Paper star schema design, sql/01_schema.sql, and sql/02_dim_date.sql',
+          badge: 'Modeling & DDL',
+          concepts: [
+            ['GROUP BY, COUNT, SUM, AVG, MIN, MAX & HAVING', 'Summarize many rows into one row per group and filter aggregated results with HAVING.'],
+            ['INNER JOIN & LEFT JOIN', 'Combine tables across matching keys while controlling whether unmatched rows survive.'],
+            ['Subqueries, EXISTS / NOT EXISTS', 'Nest queries inside queries to check membership or existence efficiently.'],
+            ['CTEs (WITH name AS (...))', 'Named temporary result sets that turn long analytical SQL into readable steps.'],
+            ['Transactions (BEGIN / COMMIT / ROLLBACK) & ACID', 'All-or-nothing groups of database changes—never leave half-loaded days.'],
+            ['Upsert: INSERT ... ON CONFLICT DO UPDATE', '"Insert a new row, or update it if the primary key already exists."']
+          ],
+          steps: [
+            { num: 'Step 3', name: 'Design Star Schema on Paper (Kimball 4 Steps)', detail: 'Define business process (hourly weather), grain (1 city × 1 hour), dimensions (location, date), and additive vs. non-additive facts.' },
+            { num: 'Step 4', name: 'Create sql/01_schema.sql', detail: 'Idempotent DDL (IF NOT EXISTS) creating raw and warehouse schemas, surrogate keys, FKs, partial unique index, and date_key index.' },
+            { num: 'Step 5', name: 'Create sql/02_dim_date.sql', detail: 'Populate 2020–2030 calendar (~4,018 days) via generate_series() with ON CONFLICT DO NOTHING.' }
+          ]
+        },
+        7: {
+          title: 'Week 7: Dimensional Modeling (Kimball) & SCD Type 2 Loader',
+          focus: 'Build Steps 6–10: SCD2 merge SQL, pydantic-settings, CSV reader, idempotent Python loader & 30-day load',
+          badge: 'Core Pipeline',
+          concepts: [
+            ['OLTP vs. OLAP', 'Apps write single rows fast (OLTP); analytics warehouses scan millions of rows (OLAP).'],
+            ['Kimball\'s 4 Steps', 'Business process → Grain → Dimensions → Facts: the recipe for star schema design.'],
+            ['Fact vs. Dimension Tables', 'Facts are numeric measurements; dimensions give context (who, where, when).'],
+            ['Grain', 'Exactly what one fact row represents—ours is "one city, one hour".'],
+            ['Additive vs. Non-Additive Measures', 'Precipitation can be summed across hours; temperature must be averaged, never summed.'],
+            ['Surrogate Key vs. Natural Key', 'location_sk = 7 (warehouse-generated) vs. city = "Manila" (real-world key that repeats in SCD2).'],
+            ['Slowly Changing Dimensions (Types 0, 1, 2, 3)', 'Strategies for evolving attributes; Type 2 closes old rows and inserts new versions for full history.'],
+            ['Date Dimension', 'Pre-computed calendar attributes (quarter, day_name, is_weekend) for effortless reporting.']
+          ],
+          steps: [
+            { num: 'Step 6', name: 'sql/03_scd2_dim_location.sql', detail: 'Single-transaction UPDATE (close changed rows via IS DISTINCT FROM) + INSERT (new/reopened rows; 1900-01-01 for first version).' },
+            { num: 'Step 7–8', name: 'settings.py & read_readings_csv()', detail: 'Load secrets with pydantic-settings SecretStr + @lru_cache; re-validate Phase 1 CSVs back through Pydantic.' },
+            { num: 'Step 9–10', name: 'load_postgres.py & Load 30+ Days', detail: 'Upsert raw, sync SCD2 via temp table, delete+insert facts with point-in-time join; verify 3,720 rows stay constant on re-run.' }
+          ]
+        },
+        8: {
+          title: 'Week 8: Analytical SQL, Performance & Integration Testing',
+          focus: 'Build Steps 11–15: Live SCD2 demo, 10 analysis queries, EXPLAIN ANALYZE, real-DB pytest suite & README',
+          badge: 'Analytics & QA',
+          concepts: [
+            ['Window Functions (OVER, PARTITION BY, ORDER BY)', 'Compute across related rows without collapsing them like GROUP BY does.'],
+            ['ROW_NUMBER, RANK, DENSE_RANK, NTILE', 'Rank rows per partition, handle ties with/without gaps, and split data into equal buckets.'],
+            ['LAG & LEAD', 'Peek at previous or next rows in the partition for hour-over-hour or day-over-day deltas.'],
+            ['Window Frames (ROWS BETWEEN 23 PRECEDING AND CURRENT ROW)', 'Build rolling 24-hour moving averages and cumulative running totals.'],
+            ['Time Zones (AT TIME ZONE)', 'Convert UTC TIMESTAMPTZ accurately to each city\'s local clock (e.g. Manila +08:00).'],
+            ['Indexes & EXPLAIN ANALYZE', 'Inspect query plans (Seq Scan vs. Index Scan) and benchmark real execution times.']
+          ],
+          steps: [
+            { num: 'Step 11–12', name: 'Live SCD2 Proof & sql/10_analysis.sql', detail: 'Rename Manila → NCR → Metro Manila (3 history rows); write 10 window-function queries + 4 challenge queries.' },
+            { num: 'Step 13', name: 'EXPLAIN ANALYZE Plan Inspection', detail: 'Compare query plans with and without warehouse.ix_fact_weather_date_key.' },
+            { num: 'Step 14–15', name: 'Real-DB Integration Tests & README', detail: 'Verify 22 passing pytest tests against weather_test DB, clean Ruff/mypy, document star schema Mermaid ERD and push.' }
+          ]
+        }
+      };
+
+      function renderWeek(weekNum) {
+        const data = WEEKS_DATA[weekNum];
+        const container = document.getElementById('week-content');
+        container.innerHTML = `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-slate-700/20">
+            <div>
+              <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-400 border border-sky-400/30">${data.badge}</span>
+              <h3 class="text-xl sm:text-2xl font-extrabold text-main mt-2">${data.title}</h3>
+              <p class="text-xs sm:text-sm text-sec mt-1">${data.focus}</p>
+            </div>
+          </div>
+          <div class="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-7">
+              <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-sky-400 mb-3">Concepts in Plain English</h4>
+              <div class="space-y-2.5">
+                ${data.concepts.map(([concept, plain]) => `
+                  <div class="surface-subtle rounded-xl p-3.5 hover:border-sky-400/35 transition-colors">
+                    <div class="font-mono text-xs font-bold text-main">${escapeHtml(concept)}</div>
+                    <div class="text-xs sm:text-sm text-sec mt-1 leading-relaxed">${escapeHtml(plain)}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="lg:col-span-5">
+              <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400 mb-3">Hands-On Build Milestones</h4>
+              <div class="space-y-3">
+                ${data.steps.map((s) => `
+                  <div class="rounded-2xl p-4 bg-emerald-500/5 border border-emerald-400/25">
+                    <div class="flex items-center gap-2">
+                      <span class="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 font-mono text-[11px] font-bold">${s.num}</span>
+                      <span class="text-sm font-bold text-main">${escapeHtml(s.name)}</span>
+                    </div>
+                    <p class="text-xs text-sec mt-2 leading-relaxed">${escapeHtml(s.detail)}</p>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      document.querySelectorAll('.week-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.week-tab').forEach((t) => {
+            const active = t === tab;
+            t.setAttribute('aria-selected', String(active));
+            t.className = active
+              ? 'week-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer bg-sky-500 text-slate-950 shadow-md'
+              : 'week-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer text-sec hover:text-main';
+          });
+          renderWeek(tab.dataset.week);
+        });
+      });
+
+      renderWeek('5');
+
+      // Collapsible Resources Accordion
+      const resToggle = document.getElementById('resources-toggle');
+      const resPanel = document.getElementById('resources-panel');
+      const resChevron = document.getElementById('resources-chevron');
+      resToggle.addEventListener('click', () => {
+        const isOpen = !resPanel.classList.contains('hidden');
+        resPanel.classList.toggle('hidden', isOpen);
+        resChevron.classList.toggle('rotate-180', !isOpen);
+        resToggle.setAttribute('aria-expanded', String(!isOpen));
+      });
+
+      /* ----------------------------------------------------------------------
+         4. STAR SCHEMA ER INSPECTOR & ADDITIVE LAB (SECTION 3)
+         ---------------------------------------------------------------------- */
+      const ER_DETAILS = {
+        fact: {
+          tag: 'Central Fact Table',
+          color: 'indigo',
+          name: 'warehouse.fact_weather_readings',
+          summary: 'Sits at the center of the star schema. Every row represents exactly one city and one hour (the Grain).',
+          bullets: [
+            'Composite PK (location_sk, reading_time) prevents duplicate readings per location-hour.',
+            'Foreign keys REFERENCES dim_location and dim_date guarantee referential integrity.',
+            'Exact NUMERIC(5,2) / NUMERIC(6,2) types avoid floating-point rounding bugs on weather metrics.',
+            'B-tree index ix_fact_weather_date_key accelerates date-filtered queries and daily delete+insert loads.'
+          ]
+        },
+        dim_location: {
+          tag: 'SCD Type 2 Dimension',
+          color: 'emerald',
+          name: 'warehouse.dim_location',
+          summary: 'Stores geographic & timezone metadata with full historical versioning so attribute updates never corrupt past reports.',
+          bullets: [
+            'Surrogate key location_sk (GENERATED ALWAYS AS IDENTITY) distinguishes multiple versions of the same city.',
+            'valid_to defaults to 9999-12-31 00:00:00+00 instead of NULL to keep range comparisons clean.',
+            'Partial unique index ON (city) WHERE is_current makes it impossible to hold two active Manilas.',
+            'First version starts at 1900-01-01 so historical backfills always find a valid dimension row.'
+          ]
+        },
+        dim_date: {
+          tag: 'Calendar Dimension',
+          color: 'amber',
+          name: 'warehouse.dim_date',
+          summary: 'Pre-populated calendar covering 2020–2030 (~4,018 rows) via generate_series().',
+          bullets: [
+            'Integer smart key date_key (YYYYMMDD like 20261109) joins quickly and sorts chronologically.',
+            'Includes ISO day_of_week (1=Mon … 7=Sun), trimmed FMMonth / FMDay names, and is_weekend boolean.',
+            'Eliminates repeated EXTRACT() calculations across BI dashboards and analytical SQL.',
+            'ON CONFLICT (date_key) DO NOTHING makes 02_dim_date.sql 100% safe to re-run.'
+          ]
+        },
+        raw: {
+          tag: 'Raw Landing Table',
+          color: 'sky',
+          name: 'raw.weather_readings',
+          summary: 'Immutable landing zone holding Phase 1 hourly data exactly as it arrived.',
+          bullets: [
+            'Two-schema isolation (raw vs. warehouse) lets you drop and rebuild the warehouse from raw anytime.',
+            'Composite PK (city, reading_time) enables safe ON CONFLICT DO UPDATE upserts.',
+            'DOUBLE PRECISION is appropriate for approximate latitude/longitude coordinates.',
+            'loaded_at TIMESTAMPTZ DEFAULT now() audits exactly when each record was ingested or refreshed.'
+          ]
+        }
+      };
+
+      function renderErDetail(key) {
+        const item = ER_DETAILS[key] || ER_DETAILS.fact;
+        const badgeStyles = {
+          indigo: 'bg-indigo-500/15 text-indigo-400 border-indigo-400/30',
+          emerald: 'bg-emerald-500/15 text-emerald-400 border-emerald-400/30',
+          amber: 'bg-amber-500/15 text-amber-400 border-amber-400/30',
+          sky: 'bg-sky-500/15 text-sky-400 border-sky-400/30'
+        };
+        document.getElementById('er-detail').innerHTML = `
+          <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border ${badgeStyles[item.color]}">${item.tag}</span>
+          <h3 class="font-mono text-base font-bold text-main mt-3 break-all">${item.name}</h3>
+          <p class="text-xs sm:text-sm text-sec mt-2 leading-relaxed">${item.summary}</p>
+          <div class="mt-4 pt-4 border-t border-slate-700/20 space-y-2.5">
+            <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-mut">Key Design Decisions</div>
+            ${item.bullets.map((b) => `
+              <div class="flex items-start gap-2 text-xs text-sec leading-relaxed">
+                <span class="text-sky-400 font-bold mt-0.5">▸</span>
+                <span>${escapeHtml(b)}</span>
+              </div>
+            `).join('')}
+          </div>
+        `;
+        document.querySelectorAll('.er-card').forEach((card) => {
+          card.classList.toggle('selected', card.dataset.er === key);
+        });
+      }
+
+      document.querySelectorAll('.er-card').forEach((card) => {
+        card.addEventListener('click', () => renderErDetail(card.dataset.er));
+      });
+      renderErDetail('fact');
+
+      // Interactive Additive vs Non-Additive Mini-Lab
+      const SAMPLE_24H = {
+        rain: [0, 0, 0.2, 0.5, 0, 0, 0, 0, 0, 0, 0, 0.4, 1.8, 3.6, 5.2, 4.1, 2.0, 0.8, 0.2, 0, 0, 0, 0, 0],
+        temp: [26.4, 26.1, 25.8, 25.6, 25.5, 25.8, 26.7, 27.9, 29.3, 30.8, 32.0, 33.1, 33.9, 34.4, 34.8, 34.2, 33.0, 31.6, 30.2, 29.1, 28.4, 27.8, 27.3, 26.9]
+      };
+      let activeMeasure = 'rain';
+      let activeAgg = 'sum';
+
+      function renderMeasureLab() {
+        const vals = SAMPLE_24H[activeMeasure];
+        const maxVal = Math.max(...vals, 1);
+        const sumVal = vals.reduce((a, b) => a + b, 0);
+        const avgVal = sumVal / vals.length;
+
+        const rainBtn = document.getElementById('btn-measure-rain');
+        const tempBtn = document.getElementById('btn-measure-temp');
+        rainBtn.className = activeMeasure === 'rain'
+          ? 'measure-btn px-4 py-2 rounded-xl text-xs font-bold bg-sky-500 text-slate-950 transition-all cursor-pointer'
+          : 'measure-btn px-4 py-2 rounded-xl text-xs font-bold surface-subtle text-sec hover:text-main transition-all cursor-pointer';
+        tempBtn.className = activeMeasure === 'temp'
+          ? 'measure-btn px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 text-slate-950 transition-all cursor-pointer'
+          : 'measure-btn px-4 py-2 rounded-xl text-xs font-bold surface-subtle text-sec hover:text-main transition-all cursor-pointer';
+
+        const sumBtn = document.getElementById('btn-agg-sum');
+        const avgBtn = document.getElementById('btn-agg-avg');
+        sumBtn.className = activeAgg === 'sum'
+          ? 'flex-1 py-2.5 px-3 rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer bg-indigo-500/20 border-indigo-400 text-indigo-300'
+          : 'flex-1 py-2.5 px-3 rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer surface-subtle text-sec hover:text-main';
+        avgBtn.className = activeAgg === 'avg'
+          ? 'flex-1 py-2.5 px-3 rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer bg-indigo-500/20 border-indigo-400 text-indigo-300'
+          : 'flex-1 py-2.5 px-3 rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer surface-subtle text-sec hover:text-main';
+
+        document.getElementById('measure-label').textContent =
+          activeMeasure === 'rain'
+            ? '24 Hourly Readings — Manila (precipitation_mm)'
+            : '24 Hourly Readings — Manila (temperature_c)';
+
+        const barsEl = document.getElementById('measure-bars');
+        barsEl.innerHTML = vals.map((v, i) => {
+          const pct = Math.max(6, Math.round((v / maxVal) * 100));
+          const barColor = activeMeasure === 'rain' ? 'bg-sky-400/80 hover:bg-sky-300' : 'bg-amber-400/80 hover:bg-amber-300';
+          const unit = activeMeasure === 'rain' ? 'mm' : '°C';
+          return `<div title="Hour ${String(i).padStart(2, '0')}:00 → ${v} ${unit}" class="flex-1 rounded-t-md ${barColor} transition-all duration-300" style="height:${pct}%"></div>`;
+        }).join('');
+
+        const resEl = document.getElementById('measure-result');
+        if (activeMeasure === 'rain' && activeAgg === 'sum') {
+          resEl.className = 'rounded-2xl p-4 border border-emerald-400/40 bg-emerald-500/10';
+          resEl.innerHTML = `
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">✓ Valid • Additive Measure</span>
+              <span class="font-mono text-lg font-extrabold text-main">${sumVal.toFixed(1)} mm</span>
+            </div>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">Total rainfall across 24 hours equals the exact <strong>SUM()</strong> of hourly precipitation values.</p>
+          `;
+        } else if (activeMeasure === 'rain' && activeAgg === 'avg') {
+          resEl.className = 'rounded-2xl p-4 border border-sky-400/40 bg-sky-500/10';
+          resEl.innerHTML = `
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-sky-400">ℹ Valid • Hourly Rate</span>
+              <span class="font-mono text-lg font-extrabold text-main">${avgVal.toFixed(2)} mm/hr</span>
+            </div>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">Averaging gives mean rainfall intensity per hour, though daily totals normally use <strong>SUM()</strong>.</p>
+          `;
+        } else if (activeMeasure === 'temp' && activeAgg === 'sum') {
+          resEl.className = 'rounded-2xl p-4 border border-rose-400/50 bg-rose-500/12';
+          resEl.innerHTML = `
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-rose-400">✕ Nonsense • Non-Additive!</span>
+              <span class="font-mono text-lg font-extrabold text-rose-400">${sumVal.toFixed(1)} °C</span>
+            </div>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">Adding 24 hourly temperatures produces <strong>${sumVal.toFixed(0)}°C</strong> (hotter than Venus!). Temperature is non-additive—always use <strong>AVG()</strong>, MIN(), or MAX().</p>
+          `;
+        } else {
+          resEl.className = 'rounded-2xl p-4 border border-emerald-400/40 bg-emerald-500/10';
+          resEl.innerHTML = `
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">✓ Valid • Non-Additive Averaged</span>
+              <span class="font-mono text-lg font-extrabold text-main">${avgVal.toFixed(1)} °C</span>
+            </div>
+            <p class="text-xs text-sec mt-1.5 leading-relaxed">Because temperature is an intensive measurement, <strong>AVG(temperature_c)</strong> produces the meaningful daily average.</p>
+          `;
+        }
+      }
+
+      document.getElementById('btn-measure-rain').addEventListener('click', () => { activeMeasure = 'rain'; renderMeasureLab(); });
+      document.getElementById('btn-measure-temp').addEventListener('click', () => { activeMeasure = 'temp'; renderMeasureLab(); });
+      document.getElementById('btn-agg-sum').addEventListener('click', () => { activeAgg = 'sum'; renderMeasureLab(); });
+      document.getElementById('btn-agg-avg').addEventListener('click', () => { activeAgg = 'avg'; renderMeasureLab(); });
+      renderMeasureLab();
+
+      /* ----------------------------------------------------------------------
+         5. LIVE SCD TYPE 2 SIMULATOR (SECTION 4)
+         ---------------------------------------------------------------------- */
+      let scdStage = 0; // 0 = initial, 1 = renamed to NCR, 2 = reverted to Metro Manila
+
+      const SCD_STATES = [
+        {
+          status: '<strong class="text-sky-400">Initial State:</strong> Manila\'s very first row starts at <code class="font-mono">1900-01-01</code> ("valid since forever" so historical backfills match) and stays open until <code class="font-mono">9999-12-31</code>.',
+          rows: [
+            { sk: 1, city: 'Manila', region: 'Metro Manila', from: '1900-01-01 00:00+00', to: '9999-12-31 00:00+00', current: true, anim: '' }
+          ],
+          pits: [
+            { label: 'Nov 09, 2026 Reading (2026-11-09 14:00+00)', sk: 1, region: 'Metro Manila', note: 'Matches sk=1 (1900-01-01 ≤ reading < 9999-12-31).' }
+          ]
+        },
+        {
+          status: '<strong class="text-emerald-400">Step 1 Executed (2026-12-01):</strong> Inside ONE transaction, <code class="font-mono">location_sk = 1</code> was closed (<code class="font-mono">valid_to = now()</code>, <code class="font-mono">is_current = false</code>) and <code class="font-mono">location_sk = 6</code> was inserted with the exact same <code class="font-mono">valid_from = now()</code>.',
+          rows: [
+            { sk: 1, city: 'Manila', region: 'Metro Manila', from: '1900-01-01 00:00+00', to: '2026-12-01 00:00+00', current: false, anim: 'animate-row-close' },
+            { sk: 6, city: 'Manila', region: 'NCR', from: '2026-12-01 00:00+00', to: '9999-12-31 00:00+00', current: true, anim: 'animate-row-insert' }
+          ],
+          pits: [
+            { label: 'Nov 09, 2026 Reading (before rename)', sk: 1, region: 'Metro Manila', note: 'Still links to sk=1! Historical November reports stay 100% truthful.' },
+            { label: 'Dec 05, 2026 Reading (after rename)', sk: 6, region: 'NCR', note: 'Automatically resolves to sk=6 via reading_time >= 2026-12-01.' }
+          ]
+        },
+        {
+          status: '<strong class="text-indigo-400">Step 2 Executed (2026-12-15):</strong> Manila reverted to "Metro Manila". Rather than deleting history, SCD2 closed <code class="font-mono">location_sk = 6</code> and inserted <code class="font-mono">location_sk = 7</code>—truthfully recording <em>"it changed, then changed back"</em>.',
+          rows: [
+            { sk: 1, city: 'Manila', region: 'Metro Manila', from: '1900-01-01 00:00+00', to: '2026-12-01 00:00+00', current: false, anim: '' },
+            { sk: 6, city: 'Manila', region: 'NCR', from: '2026-12-01 00:00+00', to: '2026-12-15 00:00+00', current: false, anim: 'animate-row-close' },
+            { sk: 7, city: 'Manila', region: 'Metro Manila', from: '2026-12-15 00:00+00', to: '9999-12-31 00:00+00', current: true, anim: 'animate-row-insert' }
+          ],
+          pits: [
+            { label: 'Nov 09, 2026 Reading', sk: 1, region: 'Metro Manila', note: 'Resolves to original version sk=1.' },
+            { label: 'Dec 05, 2026 Reading', sk: 6, region: 'NCR', note: 'Resolves to NCR period sk=6 (Dec 01 – Dec 15).' },
+            { label: 'Dec 20, 2026 Reading', sk: 7, region: 'Metro Manila', note: 'Resolves to current active version sk=7.' }
+          ]
+        }
+      ];
+
+      function renderScd() {
+        const st = SCD_STATES[scdStage];
+        document.getElementById('scd-status').innerHTML = st.status;
+        document.getElementById('scd-row-count').textContent = `${st.rows.length} row${st.rows.length > 1 ? 's' : ''} • 1 current`;
+
+        document.getElementById('scd-step-1').disabled = scdStage !== 0;
+        document.getElementById('scd-step-2').disabled = scdStage !== 1;
+
+        document.getElementById('scd-table-body').innerHTML = st.rows.map((r) => `
+          <tr class="${r.anim}">
+            <td class="px-4 py-3 font-bold text-sky-400">${r.sk}</td>
+            <td class="px-4 py-3 text-main">${r.city}</td>
+            <td class="px-4 py-3 font-semibold ${r.region === 'NCR' ? 'text-amber-400' : 'text-main'}">${r.region}</td>
+            <td class="px-4 py-3 text-sec">${r.from}</td>
+            <td class="px-4 py-3 ${r.current ? 'text-emerald-400' : 'text-sec'}">${r.to}</td>
+            <td class="px-4 py-3">
+              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold ${r.current ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-400/30' : 'bg-slate-600/25 text-mut'}">
+                ${r.current ? 'true' : 'false'}
+              </span>
+            </td>
+          </tr>
+        `).join('');
+
+        document.getElementById('pit-cards').innerHTML = st.pits.map((p) => `
+          <div class="rounded-xl p-3 bg-slate-900/50 border border-slate-700/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-main">${p.label}</div>
+              <div class="text-[11px] text-sec mt-0.5">${p.note}</div>
+            </div>
+            <div class="shrink-0 flex items-center gap-1.5 font-mono text-[11px]">
+              <span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 font-bold">sk=${p.sk}</span>
+              <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold">${p.region}</span>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      document.getElementById('scd-step-1').addEventListener('click', () => { scdStage = 1; renderScd(); });
+      document.getElementById('scd-step-2').addEventListener('click', () => { scdStage = 2; renderScd(); });
+      document.getElementById('scd-reset').addEventListener('click', () => { scdStage = 0; renderScd(); });
+      renderScd();
+
+      /* ----------------------------------------------------------------------
+         6. INTERACTIVE CHARTS DASHBOARD (SECTION 5)
+         ---------------------------------------------------------------------- */
+      const CITY_DATA = {
+        Manila: {
+          tzName: 'Asia/Manila (UTC+8)',
+          tzOffset: 8,
+          temps48: [
+            26.8, 26.4, 26.1, 25.9, 25.7, 26.0, 27.1, 28.5, 30.1, 31.6, 32.8, 33.7,
+            34.2, 34.6, 34.9, 34.3, 33.1, 31.4, 29.8, 28.9, 28.2, 27.7, 27.3, 27.0,
+            26.6, 26.3, 26.0, 25.8, 25.6, 26.2, 27.4, 29.0, 30.8, 32.2, 33.5, 34.1,
+            34.5, 34.8, 35.1, 33.0, 30.4, 29.5, 28.7, 28.1, 27.6, 27.2, 26.9, 26.5
+          ],
+          rain24: [0, 0, 0.2, 0.4, 0, 0, 0, 0, 0, 0, 0, 0.5, 1.4, 3.2, 5.4, 4.0, 2.2, 0.9, 0.3, 0, 0, 0, 0, 0],
+          hourlyLocalAvg: [26.7, 26.3, 26.0, 25.8, 25.6, 26.1, 27.2, 28.7, 30.4, 31.9, 33.1, 33.9, 34.3, 34.7, 35.0, 34.1, 32.8, 31.2, 29.6, 28.8, 28.1, 27.6, 27.2, 26.8]
+        },
+        Cebu: {
+          tzName: 'Asia/Manila (UTC+8)',
+          tzOffset: 8,
+          temps48: [
+            25.9, 25.6, 25.4, 25.2, 25.1, 25.5, 26.4, 27.6, 29.0, 30.2, 31.3, 32.0,
+            32.6, 33.1, 33.4, 32.9, 31.8, 30.5, 29.2, 28.3, 27.6, 27.1, 26.6, 26.2,
+            25.8, 25.5, 25.3, 25.1, 25.0, 25.6, 26.6, 27.9, 29.3, 30.6, 31.7, 32.4,
+            32.9, 33.2, 33.6, 32.5, 30.7, 29.5, 28.6, 27.9, 27.2, 26.7, 26.3, 26.0
+          ],
+          rain24: [0.3, 0.6, 0.8, 0.2, 0, 0, 0, 0, 0, 0.2, 0.5, 1.1, 2.4, 2.8, 1.9, 1.2, 0.6, 0.2, 0, 0, 0, 0.1, 0.2, 0],
+          hourlyLocalAvg: [25.8, 25.5, 25.3, 25.1, 25.0, 25.5, 26.5, 27.7, 29.1, 30.4, 31.5, 32.2, 32.8, 33.2, 33.5, 32.7, 31.4, 30.1, 28.9, 28.1, 27.4, 26.9, 26.4, 26.1]
+        },
+        Tokyo: {
+          tzName: 'Asia/Tokyo (UTC+9)',
+          tzOffset: 9,
+          temps48: [
+            12.4, 12.0, 11.6, 11.3, 11.1, 11.4, 12.2, 13.6, 15.2, 16.9, 18.3, 19.4,
+            20.1, 20.7, 21.0, 20.5, 19.3, 17.6, 16.2, 15.1, 14.3, 13.7, 13.1, 12.6,
+            12.1, 11.7, 11.4, 11.1, 10.9, 11.3, 12.3, 13.9, 15.7, 17.5, 19.0, 20.2,
+            21.1, 21.5, 21.8, 20.8, 19.0, 17.4, 16.0, 14.9, 14.1, 13.4, 12.8, 12.3
+          ],
+          rain24: [0, 0, 0, 0, 0, 0.4, 0.9, 1.6, 2.1, 1.5, 0.8, 0.3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+          hourlyLocalAvg: [12.2, 11.8, 11.5, 11.2, 11.0, 11.3, 12.2, 13.7, 15.4, 17.2, 18.6, 19.8, 20.6, 21.1, 21.4, 20.6, 19.1, 17.5, 16.1, 15.0, 14.2, 13.5, 12.9, 12.4]
+        }
+      };
+
+      const DAILY_RAIN_RANK = [
+        { city: 'Manila', mm: 18.5, rank: 1 },
+        { city: 'Cebu', mm: 13.1, rank: 2 },
+        { city: 'Tokyo', mm: 7.6, rank: 3 },
+        { city: 'Singapore', mm: 7.6, rank: 3 },
+        { city: 'Sydney', mm: 0.0, rank: 4 }
+      ];
+
+      let selectedCity = 'Manila';
+      let rainChartMode = 'running'; // 'running' | 'rank'
+      let tzMode = 'local'; // 'local' | 'utc'
+
+      let chartTempMa = null;
+      let chartRain = null;
+      let chartTz = null;
+
+      function getChartColors() {
+        const isLight = htmlEl.classList.contains('light-mode');
+        return {
+          grid: isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(148, 163, 184, 0.14)',
+          tick: isLight ? '#475569' : '#94A3B8',
+          legend: isLight ? '#0F172A' : '#E2E8F0'
+        };
+      }
+
+      function computeMovingAvg24(arr) {
+        return arr.map((_, idx) => {
+          const start = Math.max(0, idx - 23);
+          const slice = arr.slice(start, idx + 1);
+          const avg = slice.reduce((a, b) => a + b, 0) / slice.length;
+          return Number(avg.toFixed(2));
+        });
+      }
+
+      function rebuildAllCharts() {
+        if (typeof Chart === 'undefined') return;
+        const colors = getChartColors();
+        const c = CITY_DATA[selectedCity];
+
+        // --- Chart 1: Hourly Temp vs 24h Moving Average (Q4 + Q2 + Q3) ---
+        const labels48 = c.temps48.map((_, i) => `D${Math.floor(i / 24) + 1} ${String(i % 24).padStart(2, '0')}:00`);
+        const ma24 = computeMovingAvg24(c.temps48);
+
+        // Compute Q2 (Hottest Hour) & Q3 (Biggest LAG jump)
+        let maxTemp = -Infinity, maxIdx = 0;
+        let maxJump = 0, maxJumpSigned = 0, jumpIdx = 1;
+        c.temps48.forEach((t, i) => {
+          if (t > maxTemp) { maxTemp = t; maxIdx = i; }
+          if (i > 0) {
+            const diff = t - c.temps48[i - 1];
+            if (Math.abs(diff) > maxJump) {
+              maxJump = Math.abs(diff);
+              maxJumpSigned = diff;
+              jumpIdx = i;
+            }
+          }
+        });
+        document.getElementById('stat-hottest').textContent = `${String(maxIdx % 24).padStart(2, '0')}:00 (${maxTemp.toFixed(1)}°C)`;
+        document.getElementById('stat-jump').textContent = `${maxJumpSigned >= 0 ? '+' : ''}${maxJumpSigned.toFixed(1)}°C at ${labels48[jumpIdx]}`;
+
+        if (chartTempMa) chartTempMa.destroy();
+        chartTempMa = new Chart(document.getElementById('chart-temp-ma'), {
+          type: 'line',
+          data: {
+            labels: labels48,
+            datasets: [
+              {
+                label: `${selectedCity} Hourly Temp (°C)`,
+                data: c.temps48,
+                borderColor: '#38BDF8',
+                backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                borderWidth: 2.2,
+                pointRadius: 2,
+                pointHoverRadius: 5,
+                tension: 0.35,
+                fill: true
+              },
+              {
+                label: '24h Moving Avg (ROWS 23 PRECEDING)',
+                data: ma24,
+                borderColor: '#FBBF24',
+                borderWidth: 2.5,
+                borderDash: [6, 4],
+                pointRadius: 0,
+                tension: 0.3,
+                fill: false
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { labels: { color: colors.legend, font: { family: 'Inter', size: 12 } } }
+            },
+            scales: {
+              x: {
+                ticks: { color: colors.tick, maxTicksLimit: 12, font: { family: 'JetBrains Mono', size: 10 } },
+                grid: { color: colors.grid }
+              },
+              y: {
+                ticks: { color: colors.tick, callback: (v) => v + '°C', font: { family: 'JetBrains Mono', size: 11 } },
+                grid: { color: colors.grid }
+              }
+            }
+          }
+        });
+
+        // --- Chart 2: Running Total Rain (Q5) OR City Rain DENSE_RANK (Q6) ---
+        if (chartRain) chartRain.destroy();
+        if (rainChartMode === 'running') {
+          document.getElementById('chart2-title').innerHTML = 'Chart 2: Hourly Rain &amp; Running Total <span class="font-mono text-xs text-emerald-400">(Q5)</span>';
+          document.getElementById('chart2-sub').innerHTML = '<code class="font-mono">SUM(precipitation_mm) OVER (PARTITION BY city, date_key ORDER BY reading_time)</code>';
+
+          let acc = 0;
+          const running = c.rain24.map((r) => { acc += r; return Number(acc.toFixed(2)); });
+          const labels24 = c.rain24.map((_, i) => `${String(i).padStart(2, '0')}:00`);
+
+          chartRain = new Chart(document.getElementById('chart-rain'), {
+            data: {
+              labels: labels24,
+              datasets: [
+                {
+                  type: 'bar',
+                  label: `${selectedCity} Hourly Rain (mm)`,
+                  data: c.rain24,
+                  backgroundColor: 'rgba(56, 189, 248, 0.55)',
+                  borderColor: '#38BDF8',
+                  borderWidth: 1,
+                  borderRadius: 4,
+                  yAxisID: 'y'
+                },
+                {
+                  type: 'line',
+                  label: 'rain_so_far_mm (Running SUM)',
+                  data: running,
+                  borderColor: '#34D399',
+                  backgroundColor: 'rgba(52, 211, 153, 0.12)',
+                  borderWidth: 2.5,
+                  pointRadius: 2,
+                  tension: 0.25,
+                  fill: true,
+                  yAxisID: 'y1'
+                }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: 'index', intersect: false },
+              plugins: {
+                legend: { labels: { color: colors.legend, font: { family: 'Inter', size: 11 } } }
+              },
+              scales: {
+                x: {
+                  ticks: { color: colors.tick, maxTicksLimit: 8, font: { family: 'JetBrains Mono', size: 10 } },
+                  grid: { color: colors.grid }
+                },
+                y: {
+                  position: 'left',
+                  ticks: { color: colors.tick, callback: (v) => v + 'mm', font: { family: 'JetBrains Mono', size: 10 } },
+                  grid: { color: colors.grid }
+                },
+                y1: {
+                  position: 'right',
+                  ticks: { color: '#34D399', callback: (v) => v + 'mm', font: { family: 'JetBrains Mono', size: 10 } },
+                  grid: { drawOnChartArea: false }
+                }
+              }
+            }
+          });
+        } else {
+          document.getElementById('chart2-title').innerHTML = 'Chart 2: Daily Rain City Ranking <span class="font-mono text-xs text-indigo-400">(Q6 DENSE_RANK)</span>';
+          document.getElementById('chart2-sub').innerHTML = 'Notice Tokyo &amp; Singapore tie at Rank #3—<code class="font-mono">DENSE_RANK()</code> gives Sydney #4 (no gap!).';
+
+          chartRain = new Chart(document.getElementById('chart-rain'), {
+            type: 'bar',
+            data: {
+              labels: DAILY_RAIN_RANK.map((d) => `#${d.rank} ${d.city}`),
+              datasets: [
+                {
+                  label: 'Daily Total Rain (mm)',
+                  data: DAILY_RAIN_RANK.map((d) => d.mm),
+                  backgroundColor: ['#38BDF8', '#818CF8', '#34D399', '#34D399', '#64748B'],
+                  borderRadius: 8
+                }
+              ]
+            },
+            options: {
+              indexAxis: 'y',
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { labels: { color: colors.legend, font: { family: 'Inter', size: 11 } } }
+              },
+              scales: {
+                x: {
+                  ticks: { color: colors.tick, callback: (v) => v + 'mm', font: { family: 'JetBrains Mono', size: 10 } },
+                  grid: { color: colors.grid }
+                },
+                y: {
+                  ticks: { color: colors.tick, font: { family: 'JetBrains Mono', size: 11, weight: 'bold' } },
+                  grid: { display: false }
+                }
+              }
+            }
+          });
+        }
+
+        // --- Chart 3: Time Zones Done Right (Q8: AT TIME ZONE vs Raw UTC) ---
+        const hours24 = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
+        let tzSeries;
+        if (tzMode === 'local') {
+          tzSeries = c.hourlyLocalAvg;
+          document.getElementById('tz-callout').className = 'text-xs text-emerald-400 mt-0.5 font-medium';
+          document.getElementById('tz-callout').textContent = `AT TIME ZONE '${c.tzName}': ${selectedCity} peaks accurately at 14:00 (2 PM local).`;
+        } else {
+          // Shift local curve backwards by tzOffset to illustrate raw UTC misalignment
+          tzSeries = Array.from({ length: 24 }, (_, utcH) => c.hourlyLocalAvg[(utcH + c.tzOffset) % 24]);
+          const misleadingPeak = (14 - c.tzOffset + 24) % 24;
+          document.getElementById('tz-callout').className = 'text-xs text-rose-400 mt-0.5 font-medium';
+          document.getElementById('tz-callout').textContent = `Misleading Raw UTC: ${selectedCity} appears to peak at ${String(misleadingPeak).padStart(2, '0')}:00! Always use AT TIME ZONE.`;
+        }
+
+        if (chartTz) chartTz.destroy();
+        chartTz = new Chart(document.getElementById('chart-tz'), {
+          type: 'line',
+          data: {
+            labels: hours24,
+            datasets: [
+              {
+                label: tzMode === 'local' ? `Avg Temp by Local Hour (${c.tzName})` : 'Avg Temp by Raw UTC Hour (Misleading)',
+                data: tzSeries,
+                borderColor: tzMode === 'local' ? '#34D399' : '#FB7185',
+                backgroundColor: tzMode === 'local' ? 'rgba(52, 211, 153, 0.16)' : 'rgba(251, 113, 133, 0.16)',
+                borderWidth: 2.5,
+                pointRadius: 2.5,
+                tension: 0.4,
+                fill: true
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { labels: { color: colors.legend, font: { family: 'Inter', size: 11 } } }
+            },
+            scales: {
+              x: {
+                ticks: { color: colors.tick, maxTicksLimit: 8, font: { family: 'JetBrains Mono', size: 10 } },
+                grid: { color: colors.grid }
+              },
+              y: {
+                ticks: { color: colors.tick, callback: (v) => v + '°C', font: { family: 'JetBrains Mono', size: 10 } },
+                grid: { color: colors.grid }
+              }
+            }
+          }
+        });
+      }
+
+      // City selector buttons
+      document.querySelectorAll('.city-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedCity = btn.dataset.city;
+          document.querySelectorAll('.city-btn').forEach((b) => {
+            const active = b === btn;
+            b.className = active
+              ? 'city-btn px-3.5 py-1.5 rounded-xl text-xs font-bold bg-sky-500 text-slate-950 transition-all cursor-pointer'
+              : 'city-btn px-3.5 py-1.5 rounded-xl text-xs font-bold text-sec hover:text-main transition-all cursor-pointer';
+          });
+          rebuildAllCharts();
+        });
+      });
+
+      // Chart 2 mode buttons
+      const btnC2Run = document.getElementById('btn-c2-running');
+      const btnC2Rank = document.getElementById('btn-c2-rank');
+      btnC2Run.addEventListener('click', () => {
+        rainChartMode = 'running';
+        btnC2Run.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950 cursor-pointer';
+        btnC2Rank.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-sec hover:text-main cursor-pointer';
+        rebuildAllCharts();
+      });
+      btnC2Rank.addEventListener('click', () => {
+        rainChartMode = 'rank';
+        btnC2Rank.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-500 text-white cursor-pointer';
+        btnC2Run.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-sec hover:text-main cursor-pointer';
+        rebuildAllCharts();
+      });
+
+      // Chart 3 TZ mode buttons
+      const btnTzLocal = document.getElementById('btn-tz-local');
+      const btnTzUtc = document.getElementById('btn-tz-utc');
+      btnTzLocal.addEventListener('click', () => {
+        tzMode = 'local';
+        btnTzLocal.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-sky-500 text-slate-950 cursor-pointer';
+        btnTzUtc.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-sec hover:text-main cursor-pointer';
+        rebuildAllCharts();
+      });
+      btnTzUtc.addEventListener('click', () => {
+        tzMode = 'utc';
+        btnTzUtc.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-500 text-white cursor-pointer';
+        btnTzLocal.className = 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-sec hover:text-main cursor-pointer';
+        rebuildAllCharts();
+      });
+
+      /* ----------------------------------------------------------------------
+         7. 10 SQL QUERIES EXPLORER & 4 CHALLENGE HINTS (SECTION 5)
+         ---------------------------------------------------------------------- */
+      const SQL_QUERIES = [
+        {
+          id: 'Q1', cat: 'core', fn: 'GROUP BY',
+          title: 'Daily summary per city',
+          takeaway: 'Baseline GROUP BY collapsing 24 hourly rows into 1 row per city per day—notice AVG(temperature_c) vs SUM(precipitation_mm).',
+          sql: `SELECT
+  d.full_date,
+  l.city,
+  ROUND(AVG(f.temperature_c), 1) AS avg_temp_c,
+  MIN(f.temperature_c)           AS min_temp_c,
+  MAX(f.temperature_c)           AS max_temp_c,
+  SUM(f.precipitation_mm)        AS total_rain_mm
+FROM warehouse.fact_weather_readings AS f
+JOIN warehouse.dim_location AS l ON l.location_sk = f.location_sk
+JOIN warehouse.dim_date     AS d ON d.date_key    = f.date_key
+GROUP BY d.full_date, l.city
+ORDER BY d.full_date, l.city;`
+        },
+        {
+          id: 'Q2', cat: 'rank', fn: 'ROW_NUMBER()',
+          title: 'Hottest hour of each day in each city',
+          takeaway: 'Uses ROW_NUMBER() + CTE to keep #1 per city-day. AT TIME ZONE l.timezone ensures Manila peaks at 14:00 local instead of a misleading 06:00 UTC.',
+          sql: `WITH ranked AS (
+  SELECT
+    l.city,
+    f.date_key,
+    f.reading_time AT TIME ZONE l.timezone AS local_time,
+    f.temperature_c,
+    ROW_NUMBER() OVER (
+      PARTITION BY l.city, f.date_key
+      ORDER BY f.temperature_c DESC NULLS LAST
+    ) AS rn
+  FROM warehouse.fact_weather_readings AS f
+  JOIN warehouse.dim_location AS l ON l.location_sk = f.location_sk
+)
+SELECT city, date_key, local_time, temperature_c
+FROM ranked
+WHERE rn = 1
+ORDER BY date_key, temperature_c DESC;`
+        },
+        {
+          id: 'Q3', cat: 'lag', fn: 'LAG()',
+          title: 'Biggest hour-to-hour temperature jumps',
+          takeaway: 'LAG() peeks at the previous row within each city partition. The first row returns NULL because there is no previous hour.',
+          sql: `WITH changes AS (
+  SELECT
+    l.city,
+    f.reading_time,
+    f.temperature_c,
+    f.temperature_c - LAG(f.temperature_c) OVER (
+      PARTITION BY l.city ORDER BY f.reading_time
+    ) AS change_vs_prev_hour
+  FROM warehouse.fact_weather_readings AS f
+  JOIN warehouse.dim_location AS l ON l.location_sk = f.location_sk
+)
+SELECT *
+FROM changes
+WHERE change_vs_prev_hour IS NOT NULL
+ORDER BY ABS(change_vs_prev_hour) DESC
+LIMIT 10;`
+        },
+        {
+          id: 'Q4', cat: 'frame', fn: 'ROWS BETWEEN',
+          title: '24-hour moving average temperature',
+          takeaway: 'A sliding window frame of 24 rows (23 preceding + current) smooths hourly spikes without collapsing the time series.',
+          sql: `SELECT
+  l.city,
+  f.reading_time,
+  f.temperature_c,
+  ROUND(AVG(f.temperature_c) OVER (
+    PARTITION BY l.city
+    ORDER BY f.reading_time
+    ROWS BETWEEN 23 PRECEDING AND CURRENT ROW
+  ), 2) AS moving_avg_24h
+FROM warehouse.fact_weather_readings AS f
+JOIN warehouse.dim_location AS l ON l.location_sk = f.location_sk
+ORDER BY l.city, f.reading_time;`
+        },
+        {
+          id: 'Q5', cat: 'frame', fn: 'SUM() OVER',
+          title: 'Running total of rain through each day',
+          takeaway: 'SUM() OVER with ORDER BY calculates a cumulative running total that automatically resets for every new city and date_key.',
+          sql: `SELECT
+  l.city,
+  f.date_key,
+  f.hour_of_day,
+  f.precipitation_mm,
+  SUM(f.precipitation_mm) OVER (
+    PARTITION BY l.city, f.date_key
+    ORDER BY f.reading_time
+  ) AS rain_so_far_mm
+FROM warehouse.fact_weather_readings AS f
+JOIN warehouse.dim_location AS l ON l.location_sk = f.location_sk
+ORDER BY l.city, f.reading_time;`
+        },
+        {
+          id: 'Q6', cat: 'rank', fn: 'DENSE_RANK()',
+          title: 'Rank cities by total rain per day',
+          takeaway: 'DENSE_RANK gives tied cities (e.g., two cities at 0.0 mm) the same rank with no skipped numbers afterward.',
+          sql: `WITH daily AS (
+  SELECT l.city, f.date_key, SUM(f.precipitation_mm) AS total_rain_mm
+  FROM warehouse.fact_weather_readings AS f
+  JOIN warehouse.dim_location AS l ON l.location_sk = f.location_sk
+  GROUP BY l.city, f.date_key
+)
+SELECT
+  date_key,
+  city,
+  total_rain_mm,
+  DENSE_RANK() OVER (
+    PARTITION BY date_key ORDER BY total_rain_mm DESC
+  ) AS rain_rank
+FROM daily
+ORDER BY date_key, rain_rank;`
+        },
+        {
+          id: 'Q7', cat: 'lag', fn: 'CTE + LAG()',
+          title: 'Day-over-day change in average temperature',
+          takeaway: 'You cannot nest a window function inside an aggregate—so aggregate in a CTE first, then apply LAG() on top. Extremely common pattern.',
+          sql: `WITH daily AS (
+  SELECT l.city, d.full_date, AVG(f.temperature_c) AS avg_temp_c
+  FROM warehouse.fact_weather_readings AS f
+  JOIN warehouse.dim_location AS l ON l.location_sk = f.location_sk
+  JOIN warehouse.dim_date     AS d ON d.date_key    = f.date_key
+  GROUP BY l.city, d.full_date
+)
+SELECT
+  city,
+  full_date,
+  ROUND(avg_temp_c, 2) AS avg_temp_c,
+  ROUND(avg_temp_c - LAG(avg_temp_c) OVER (
+    PARTITION BY city ORDER BY full_date
+  ), 2) AS change_vs_prev_day
+FROM daily
+ORDER BY city, full_date;`
+        },
+        {
+          id: 'Q8', cat: 'core', fn: 'AT TIME ZONE',
+          title: 'Average temperature by LOCAL hour of day',
+          takeaway: 'Converts UTC TIMESTAMPTZ using each city\'s stored dim_location.timezone before extracting the hour.',
+          sql: `SELECT
+  l.city,
+  EXTRACT(HOUR FROM f.reading_time AT TIME ZONE l.timezone)::INT AS local_hour,
+  ROUND(AVG(f.temperature_c), 1) AS avg_temp_c
+FROM warehouse.fact_weather_readings AS f
+JOIN warehouse.dim_location AS l ON l.location_sk = f.location_sk
+GROUP BY l.city, local_hour
+ORDER BY l.city, local_hour;`
+        },
+        {
+          id: 'Q9', cat: 'rank', fn: 'NTILE(4)',
+          title: 'Split every reading into humidity quartiles',
+          takeaway: 'NTILE(4) divides the ordered dataset into four equal-sized buckets (quartiles 1 through 4).',
+          sql: `SELECT
+  l.city,
+  f.reading_time,
+  f.humidity_pct,
+  NTILE(4) OVER (ORDER BY f.humidity_pct) AS humidity_quartile
+FROM warehouse.fact_weather_readings AS f
+JOIN warehouse.dim_location AS l ON l.location_sk = f.location_sk
+ORDER BY humidity_quartile, f.humidity_pct;`
+        },
+        {
+          id: 'Q10', cat: 'core', fn: 'SCD2 Audit',
+          title: 'SCD Type 2 history: every version of every city',
+          takeaway: 'Audits the full effective-date timeline (valid_from → valid_to, is_current) for every city in warehouse.dim_location.',
+          sql: `SELECT
+  city, region, latitude, longitude,
+  valid_from, valid_to, is_current
+FROM warehouse.dim_location
+ORDER BY city, valid_from;`
+        }
+      ];
+
+      let activeQCat = 'all';
+      let activeQId = 'Q2';
+
+      function renderQueryExplorer() {
+        const filtered = activeQCat === 'all'
+          ? SQL_QUERIES
+          : SQL_QUERIES.filter((q) => q.cat === activeQCat);
+
+        if (!filtered.some((q) => q.id === activeQId) && filtered.length) {
+          activeQId = filtered[0].id;
+        }
+
+        const listEl = document.getElementById('query-list');
+        listEl.innerHTML = filtered.map((q) => {
+          const isSel = q.id === activeQId;
+          return `
+            <button type="button" data-qid="${q.id}" class="q-item w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer ${
+              isSel
+                ? 'bg-sky-500/15 border-sky-400/60 shadow-md'
+                : 'surface-subtle hover:border-sky-400/35'
+            }">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-mono text-xs font-extrabold ${isSel ? 'text-sky-400' : 'text-main'}">${q.id} • ${escapeHtml(q.title)}</span>
+                <span class="shrink-0 font-mono text-[10px] px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-400 font-semibold">${q.fn}</span>
+              </div>
+            </button>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('.q-item').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeQId = btn.dataset.qid;
+            renderQueryExplorer();
+          });
+        });
+
+        const current = SQL_QUERIES.find((q) => q.id === activeQId) || SQL_QUERIES[0];
+        const viewerEl = document.getElementById('query-viewer');
+        viewerEl.innerHTML = `
+          <div class="code-surface rounded-2xl p-4 sm:p-5 flex-1 flex flex-col justify-between">
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-700/50">
+                <div>
+                  <span class="font-mono text-xs font-bold text-sky-400">${current.id}</span>
+                  <span class="text-sm font-bold text-slate-100 ml-2">${escapeHtml(current.title)}</span>
+                </div>
+                <button type="button" id="copy-active-sql" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-slate-200 text-xs font-bold transition-colors cursor-pointer">
+                  Copy SQL
+                </button>
+              </div>
+              <pre class="font-mono text-xs leading-relaxed overflow-x-auto text-slate-200">${escapeHtml(current.sql)}</pre>
+            </div>
+            <div class="mt-4 pt-3 border-t border-slate-700/50 text-xs text-sky-300/90 leading-relaxed">
+              <strong class="text-emerald-400">What to notice:</strong> ${escapeHtml(current.takeaway)}
+            </div>
+          </div>
+        `;
+
+        document.getElementById('copy-active-sql').addEventListener('click', () => {
+          copyText(current.sql, `${current.id} SQL copied to clipboard!`);
+        });
+      }
+
+      document.querySelectorAll('.q-filter').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeQCat = btn.dataset.qcat;
+          document.querySelectorAll('.q-filter').forEach((b) => {
+            const active = b === btn;
+            b.className = active
+              ? 'q-filter px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-500 text-slate-950 cursor-pointer'
+              : 'q-filter px-3 py-1.5 rounded-xl text-xs font-bold surface-subtle text-sec hover:text-main cursor-pointer';
+          });
+          renderQueryExplorer();
+        });
+      });
+      renderQueryExplorer();
+
+      // 4 Challenge Hint Cards
+      document.querySelectorAll('.challenge-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const hintBox = card.querySelector('.hint-text');
+          const showing = !hintBox.classList.contains('hidden');
+          if (showing) {
+            hintBox.classList.add('hidden');
+          } else {
+            hintBox.innerHTML = `<strong>Hint:</strong> ${escapeHtml(card.dataset.hint)}`;
+            hintBox.classList.remove('hidden');
+          }
+        });
+      });
+
+      /* ----------------------------------------------------------------------
+         8. EXPLAIN ANALYZE PLAN SWITCHER & COPY BUTTONS (SECTION 6)
+         ---------------------------------------------------------------------- */
+      const EXPLAIN_PLANS = {
+        idx: `EXPLAIN ANALYZE
+SELECT * FROM warehouse.fact_weather_readings
+WHERE date_key = 20261109;
+
+Bitmap Heap Scan on fact_weather_readings  (actual time=0.068..0.112 rows=120 loops=1)
+  Recheck Cond: (date_key = 20261109)
+  Heap Blocks: exact=4
+  ->  Bitmap Index Scan on ix_fact_weather_date_key  (actual time=0.039..0.040 rows=120 loops=1)
+        Index Cond: (date_key = 20261109)
+Execution Time: 0.148 ms   ✓ Jumps directly to matching blocks`,
+        seq: `DROP INDEX warehouse.ix_fact_weather_date_key;
+EXPLAIN ANALYZE
+SELECT * FROM warehouse.fact_weather_readings
+WHERE date_key = 20261109;
+
+Seq Scan on fact_weather_readings  (actual time=0.041..1.894 rows=120 loops=1)
+  Filter: (date_key = 20261109)
+  Rows Removed by Filter: 3600
+Execution Time: 1.942 ms   ⚠ Reads every row in the table`
+      };
+
+      const explainBox = document.getElementById('explain-box');
+      const btnPlanIdx = document.getElementById('btn-plan-idx');
+      const btnPlanSeq = document.getElementById('btn-plan-seq');
+
+      function setExplainPlan(mode) {
+        explainBox.textContent = EXPLAIN_PLANS[mode];
+        btnPlanIdx.className = mode === 'idx'
+          ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-500 text-slate-950 cursor-pointer'
+          : 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-sec hover:text-main cursor-pointer';
+        btnPlanSeq.className = mode === 'seq'
+          ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 text-slate-950 cursor-pointer'
+          : 'px-2.5 py-1 rounded-lg text-[11px] font-bold text-sec hover:text-main cursor-pointer';
+      }
+
+      btnPlanIdx.addEventListener('click', () => setExplainPlan('idx'));
+      btnPlanSeq.addEventListener('click', () => setExplainPlan('seq'));
+      setExplainPlan('idx');
+
+      document.querySelectorAll('.copy-btn').forEach((btn) => {
+        btn.addEventListener('click', () => copyText(btn.dataset.copy, 'Command copied to clipboard!'));
+      });
+
+      /* ----------------------------------------------------------------------
+         9. BREAK IT ON PURPOSE LAB, SOS TROUBLESHOOTING & DOD CHECKLIST (SEC 7)
+         ---------------------------------------------------------------------- */
+      const BREAK_EXPERIMENTS = [
+        {
+          num: '01',
+          exp: 'Comment out the DELETE line in load_fact_for_date(), then load the same day twice.',
+          happens: 'duplicate key value violates unique constraint "fact_weather_readings_pkey"',
+          lesson: 'The composite primary key protected you. Without it, you would have silently doubled your fact data.'
+        },
+        {
+          num: '02',
+          exp: 'Remove the valid_from / valid_to lines from the fact JOIN, rename Manila (Step 11), and reload.',
+          happens: 'Duplicate-key error again: each Manila reading now matches 2 dimension versions.',
+          lesson: 'Proves why point-in-time joins are mandatory whenever joining facts to an SCD Type 2 dimension.'
+        },
+        {
+          num: '03',
+          exp: 'In DBeaver, manually INSERT humidity_pct = 150 into raw.weather_readings.',
+          happens: 'It is accepted!',
+          lesson: 'Pydantic only guards the Python path—add CHECK (humidity_pct BETWEEN 0 AND 100) to the DB table, then delete the bad row.'
+        },
+        {
+          num: '04',
+          exp: 'Remove ON COMMIT DROP from the stg_location temp table and run the test suite.',
+          happens: 'relation "stg_location" already exists on the second sync.',
+          lesson: 'Temporary tables persist for the entire database session unless explicitly told ON COMMIT DROP.'
+        },
+        {
+          num: '05',
+          exp: 'Run SELECT city, SUM(temperature_c) across a day of hourly facts.',
+          happens: 'Produces absurd daily "temperatures" of 700+°C.',
+          lesson: 'Non-additive measures (temperature, humidity) must be averaged, never summed.'
+        },
+        {
+          num: '06',
+          exp: 'Start a 30-day load and run docker stop weather-postgres halfway through.',
+          happens: 'The loader crashes. After restart, every day is either complete (120 rows) or absent—never partial.',
+          lesson: 'Transactions guarantee ACID atomicity (all-or-nothing per day).'
+        },
+        {
+          num: '07',
+          exp: 'Build SQL with f"... WHERE city = \'{city}\'" and pass city = "x\' OR \'1\'=\'1" in a scratch script.',
+          happens: 'Returns EVERY row in the table!',
+          lesson: 'Classic SQL injection. Always pass bound parameters like %(city)s to psycopg.'
+        }
+      ];
+
+      document.getElementById('break-grid').innerHTML = BREAK_EXPERIMENTS.map((item) => `
+        <div class="break-card glass-card glass-card-interactive rounded-2xl p-5 cursor-pointer flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-xs font-bold px-2.5 py-0.5 rounded-lg bg-rose-500/15 text-rose-400 border border-rose-400/30">Experiment #${item.num}</span>
+              <span class="text-[11px] font-semibold text-sky-400 toggle-lbl">Reveal outcome ↓</span>
+            </div>
+            <p class="text-sm font-semibold text-main mt-3 leading-relaxed">${escapeHtml(item.exp)}</p>
+          </div>
+          <div class="break-outcome hidden mt-4 pt-3 border-t border-slate-700/25 space-y-2">
+            <div class="rounded-xl p-2.5 bg-rose-500/10 border border-rose-400/25 font-mono text-[11px] text-rose-300">
+              <strong>Result:</strong> ${escapeHtml(item.happens)}
+            </div>
+            <div class="rounded-xl p-2.5 bg-emerald-500/10 border border-emerald-400/25 text-xs text-emerald-300">
+              <strong>Lesson:</strong> ${escapeHtml(item.lesson)}
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.break-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const box = card.querySelector('.break-outcome');
+          const lbl = card.querySelector('.toggle-lbl');
+          const opening = box.classList.contains('hidden');
+          box.classList.toggle('hidden', !opening);
+          lbl.textContent = opening ? 'Hide outcome ↑' : 'Reveal outcome ↓';
+        });
+      });
+
+      // SOS Troubleshooting Searchable Accordion
+      const SOS_ITEMS = [
+        {
+          problem: 'port is already allocated (5432)',
+          fix: 'Run docker ps to see what is occupying port 5432 (usually pg-practice), then stop it with: docker stop pg-practice.'
+        },
+        {
+          problem: 'password authentication failed for user "weather"',
+          fix: 'The official Postgres image only reads POSTGRES_PASSWORD the first time the volume is created. Either revert .env, or reset (deletes DB data): docker rm -f weather-postgres && docker volume rm weather_pgdata, then repeat Step 1.'
+        },
+        {
+          problem: 'relation "warehouse.dim_date" does not exist',
+          fix: 'Run the loader once (apply_schema creates the tables) or run sql/01_schema.sql manually. Always include the schema prefix (warehouse.).'
+        },
+        {
+          problem: 'ValidationError: postgres_password Field required',
+          fix: 'Your .env file is missing, or you are not running the command from the project root directory.'
+        },
+        {
+          problem: 'insert or update violates foreign key constraint dim_date',
+          fix: 'Your reading date falls outside 2020–2030. Extend generate_series() in sql/02_dim_date.sql and re-run it.'
+        },
+        {
+          problem: 'X raw rows -> 0 fact rows',
+          fix: 'No matching warehouse.dim_location row found for the point-in-time join. Inspect SELECT * FROM warehouse.dim_location and verify exact city names.'
+        },
+        {
+          problem: 'Phase 1 backfill returns HTTP 400 for old dates',
+          fix: 'The Open-Meteo forecast API only serves ~3 months back. For older history, switch API_URL to https://archive-api.open-meteo.com/v1/archive (same params, slight delay).'
+        },
+        {
+          problem: "Numbers show as Decimal('27.20') in Python",
+          fix: 'Expected behavior! psycopg returns PostgreSQL NUMERIC columns as Python Decimal objects so financial/scientific precision stays exact.'
+        }
+      ];
+
+      function renderSos(filterText) {
+        const q = (filterText || '').trim().toLowerCase();
+        const matches = SOS_ITEMS.filter((it) =>
+          !q || it.problem.toLowerCase().includes(q) || it.fix.toLowerCase().includes(q)
+        );
+        const listEl = document.getElementById('sos-list');
+        const emptyEl = document.getElementById('sos-empty');
+
+        emptyEl.classList.toggle('hidden', matches.length > 0);
+        listEl.innerHTML = matches.map((it, idx) => `
+          <div class="sos-item rounded-2xl surface-subtle overflow-hidden">
+            <button type="button" class="sos-btn w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-sky-500/5 transition-colors cursor-pointer" aria-expanded="${q ? 'true' : 'false'}">
+              <span class="font-mono text-xs sm:text-sm font-bold text-rose-400">${escapeHtml(it.problem)}</span>
+              <svg class="sos-chev w-4 h-4 text-sec shrink-0 transition-transform duration-200 ${q ? 'rotate-180' : ''}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+            <div class="sos-body ${q ? '' : 'hidden'} px-4 pb-4 pt-1 text-xs sm:text-sm text-sec leading-relaxed border-t border-slate-700/20">
+              <strong class="text-emerald-400">Fix:</strong> ${escapeHtml(it.fix)}
+            </div>
+          </div>
+        `).join('');
+
+        listEl.querySelectorAll('.sos-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const body = btn.parentElement.querySelector('.sos-body');
+            const chev = btn.querySelector('.sos-chev');
+            const open = body.classList.contains('hidden');
+            body.classList.toggle('hidden', !open);
+            chev.classList.toggle('rotate-180', open);
+            btn.setAttribute('aria-expanded', String(open));
+          });
+        });
+      }
+
+      document.getElementById('sos-search').addEventListener('input', (e) => renderSos(e.target.value));
+      renderSos('');
+
+      // Definition of Done Interactive Checklist (Saved in localStorage)
+      const DOD_ITEMS = [
+        'weather-postgres runs with a named volume; password lives only in .env and .env.example is committed',
+        'You can draw the star schema and state the grain ("one city, one hour") from memory',
+        '30+ days loaded (3,720+ rows); re-running the loader does not change row counts',
+        'SCD Type 2 demonstrated live (Step 11) and explained clearly in README.md',
+        'All 10 analysis queries run cleanly, plus your 4 self-challenge queries',
+        'Read an EXPLAIN ANALYZE plan and can explain Seq Scan vs. Index Scan',
+        'uv run pytest shows 22 passing; Ruff and mypy are clean; everything pushed to GitHub',
+        'Scored 85%+ on Phase 2 self-assessment / SQL practice drills'
+      ];
+
+      let dodState = safeStorage.get('p2_dod_checked', []);
+      if (!Array.isArray(dodState)) dodState = [];
+
+      function renderDod() {
+        const doneCount = dodState.length;
+        const pct = Math.round((doneCount / DOD_ITEMS.length) * 100);
+        document.getElementById('dod-percent').textContent = pct + '%';
+        document.getElementById('dod-count').textContent = `${doneCount} / ${DOD_ITEMS.length} complete`;
+        document.getElementById('dod-bar').style.width = pct + '%';
+
+        const listEl = document.getElementById('dod-list');
+        listEl.innerHTML = DOD_ITEMS.map((text, idx) => {
+          const checked = dodState.includes(idx);
+          return `
+            <label class="flex items-start gap-3 p-3 rounded-xl surface-subtle hover:border-sky-400/35 transition-all cursor-pointer select-none">
+              <input type="checkbox" data-dod="${idx}" ${checked ? 'checked' : ''}
+                     class="mt-0.5 w-4 h-4 rounded accent-emerald-500 cursor-pointer shrink-0" />
+              <span class="text-xs sm:text-sm leading-relaxed ${checked ? 'line-through text-mut' : 'text-main'}">${escapeHtml(text)}</span>
+            </label>
+          `;
+        }).join('');
+
+        listEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+          cb.addEventListener('change', () => {
+            const idx = Number(cb.dataset.dod);
+            if (cb.checked && !dodState.includes(idx)) dodState.push(idx);
+            if (!cb.checked) dodState = dodState.filter((i) => i !== idx);
+            safeStorage.set('p2_dod_checked', dodState);
+            renderDod();
+          });
+        });
+      }
+      renderDod();
+
+      // Interview Pitch Copy Button
+      document.getElementById('copy-pitch-btn').addEventListener('click', () => {
+        const pitch = document.getElementById('interview-pitch').textContent.trim();
+        copyText(pitch, 'Interview pitch copied to clipboard!');
+      });
+
+      /* ----------------------------------------------------------------------
+         10. INITIALIZE CHARTS ONCE ALL DATA & HANDLERS ARE READY
+         ---------------------------------------------------------------------- */
+      chartsStateReady = true;
+      if (document.readyState === 'complete') {
+        rebuildAllCharts();
+      } else {
+        window.addEventListener('load', () => {
+          rebuildAllCharts();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

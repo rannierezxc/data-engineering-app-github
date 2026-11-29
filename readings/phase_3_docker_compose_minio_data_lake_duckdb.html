@@ -1,0 +1,1960 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phase 3: Docker Compose, MinIO Data Lake &amp; DuckDB</title>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            command: {
+              bg: '#0B1120',
+              surface: '#111827',
+              elevated: '#1E293B',
+              border: 'rgba(148, 163, 184, 0.14)',
+            },
+            lake: {
+              cyan: '#06B6D4',
+              amber: '#F59E0B',
+              emerald: '#10B981',
+              violet: '#8B5CF6',
+            }
+          },
+          animation: {
+            'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+            'float': 'float 6s ease-in-out infinite',
+          },
+          keyframes: {
+            float: {
+              '0%, 100%': { transform: 'translateY(0px)' },
+              '50%': { transform: 'translateY(-6px)' },
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Custom Lakehouse Command Center Styling */
+    body {
+      background-color: #0B1120;
+      color: #F8FAFC;
+      font-family: 'Inter', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Subtle architectural grid background */
+    .bg-grid-pattern {
+      background-size: 40px 40px;
+      background-image: 
+        linear-gradient(to right, rgba(6, 182, 212, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(6, 182, 212, 0.04) 1px, transparent 1px);
+    }
+
+    /* Glowing card surfaces */
+    .command-card {
+      background: linear-gradient(145deg, rgba(17, 24, 39, 0.92), rgba(15, 23, 42, 0.96));
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s ease, box-shadow 0.28s ease;
+    }
+
+    .command-card:hover {
+      border-color: rgba(6, 182, 212, 0.42);
+      box-shadow: 0 18px 40px -12px rgba(6, 182, 212, 0.16);
+    }
+
+    /* Scroll reveal states */
+    .reveal {
+      opacity: 0;
+      transform: translateY(22px);
+      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Animated SVG pipeline flow lines */
+    @keyframes dashFlow {
+      to {
+        stroke-dashoffset: -36;
+      }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      transition: stroke 0.35s ease, stroke-width 0.35s ease, opacity 0.35s ease;
+    }
+    .flow-line.active-flow {
+      stroke-dasharray: 8 4;
+      stroke-width: 3;
+      animation: dashFlow 0.9s linear infinite;
+      filter: drop-shadow(0 0 6px currentColor);
+    }
+
+    /* Custom scrollbar for code blocks */
+    pre::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    pre::-webkit-scrollbar-track {
+      background: #0B1120;
+      border-radius: 8px;
+    }
+    pre::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 8px;
+    }
+    pre::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    /* Nav active pill */
+    .nav-link.active {
+      color: #06B6D4;
+      background: rgba(6, 182, 212, 0.12);
+      border-color: rgba(6, 182, 212, 0.35);
+    }
+  </style>
+</head>
+<body class="bg-command-bg text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+  <!-- Ambient Top Glow Orbs -->
+  <div class="pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
+    <div class="absolute -top-36 -left-24 w-96 h-96 rounded-full bg-cyan-500/10 blur-3xl"></div>
+    <div class="absolute top-1/3 -right-32 w-96 h-96 rounded-full bg-violet-600/10 blur-3xl"></div>
+    <div class="absolute bottom-10 left-1/4 w-80 h-80 rounded-full bg-amber-500/5 blur-3xl"></div>
+  </div>
+
+  <!-- Non-blocking Toast Notification -->
+  <div id="toast" role="status" aria-live="polite" class="fixed bottom-5 right-5 z-50 pointer-events-none transform translate-y-12 opacity-0 transition-all duration-300">
+    <div class="flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900/95 border border-cyan-500/40 shadow-2xl backdrop-blur-md text-sm font-medium text-slate-100">
+      <span class="flex h-2.5 w-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+      <span id="toast-message">Copied to clipboard!</span>
+    </div>
+  </div>
+
+  <!-- Sticky Glassmorphism Navigation Bar -->
+  <header class="sticky top-0 z-40 w-full backdrop-blur-xl bg-[#0B1120]/85 border-b border-slate-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16">
+        <!-- Brand / Logo -->
+        <a href="#overview" class="flex items-center gap-3 group focus:outline-none">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 group-hover:scale-105 transition-transform">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+          </div>
+          <div>
+            <span class="font-bold tracking-tight text-white text-sm sm:text-base block leading-none">Lakehouse<span class="text-cyan-400">Phase3</span></span>
+            <span class="text-[11px] font-mono text-slate-400 hidden sm:block">Docker • MinIO • DuckDB</span>
+          </div>
+        </a>
+
+        <!-- Desktop Navigation Links -->
+        <nav class="hidden lg:flex items-center gap-1" aria-label="Primary Navigation">
+          <a href="#overview" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white border border-transparent transition-all">Overview</a>
+          <a href="#architecture" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white border border-transparent transition-all">Architecture</a>
+          <a href="#analytics" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white border border-transparent transition-all">Charts &amp; SQL</a>
+          <a href="#curriculum" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white border border-transparent transition-all">Weeks 9–12</a>
+          <a href="#roadmap" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white border border-transparent transition-all">15-Step Build</a>
+          <a href="#chaos-lab" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white border border-transparent transition-all">Break It &amp; SOS</a>
+          <a href="#checklist" class="nav-link px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white border border-transparent transition-all">Done &amp; Pitch</a>
+        </nav>
+
+        <!-- Right CTA & Mobile Menu Button -->
+        <div class="flex items-center gap-2">
+          <a href="#code-vault" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25 transition-all">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+            </svg>
+            Code Vault
+          </a>
+          <button id="mobile-menu-btn" type="button" aria-label="Toggle Menu" aria-expanded="false" class="lg:hidden p-2.5 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-300 hover:text-white focus:outline-none">
+            <svg id="menu-icon-open" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+            <svg id="menu-icon-close" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div id="mobile-menu" class="hidden lg:hidden border-t border-slate-800 bg-[#0B1120]/98 backdrop-blur-xl px-4 pt-3 pb-5 space-y-1.5">
+      <a href="#overview" class="mobile-nav-link block px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800/80">1. Overview &amp; Big Picture</a>
+      <a href="#architecture" class="mobile-nav-link block px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800/80">2. Interactive Architecture Simulator</a>
+      <a href="#analytics" class="mobile-nav-link block px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800/80">3. Parquet &amp; DuckDB Analytics</a>
+      <a href="#curriculum" class="mobile-nav-link block px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800/80">4. Weekly Curriculum (Weeks 9–12)</a>
+      <a href="#roadmap" class="mobile-nav-link block px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800/80">5. 15-Step Build &amp; Code Vault</a>
+      <a href="#chaos-lab" class="mobile-nav-link block px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800/80">6. Break It on Purpose &amp; SOS</a>
+      <a href="#checklist" class="mobile-nav-link block px-3.5 py-2.5 rounded-xl text-sm font-medium text-slate-200 hover:bg-slate-800/80">7. Definition of Done &amp; Pitch</a>
+    </div>
+  </header>
+
+  <main class="relative z-10 bg-grid-pattern">
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 1: HERO & BIG PICTURE OVERVIEW                                -->
+    <!-- ===================================================================== -->
+    <section id="overview" class="pt-12 pb-16 sm:pt-20 sm:pb-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+      <div class="text-center max-w-4xl mx-auto reveal">
+        <!-- Badge -->
+        <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs sm:text-sm font-semibold tracking-wide mb-6">
+          <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+          Phase 3 &bull; Weeks 9&ndash;12 &bull; Data Engineering Portfolio
+        </div>
+
+        <!-- Headline -->
+        <h1 class="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white leading-[1.12] mb-6">
+          Containerized Pipelines, <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-sky-300 to-violet-400">Medallion Data Lakes</span> &amp; DuckDB Analytics
+        </h1>
+
+        <!-- Subheadline -->
+        <p class="text-base sm:text-lg lg:text-xl text-slate-300 leading-relaxed max-w-3xl mx-auto mb-10">
+          Transition from fragile laptop scripts and loose local CSVs to production-grade <span class="text-white font-semibold">Docker Compose</span> services, <span class="text-amber-400 font-semibold">MinIO S3</span> object storage, Hive-partitioned <span class="text-cyan-400 font-semibold">Apache Parquet</span> with strict PyArrow schemas, and serverless OLAP SQL with <span class="text-violet-400 font-semibold">DuckDB</span>.
+        </p>
+
+        <!-- Primary Action Pills -->
+        <div class="flex flex-wrap items-center justify-center gap-3 sm:gap-4 mb-14">
+          <a href="#architecture" class="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-sm shadow-lg shadow-cyan-500/25 transition-all transform hover:-translate-y-0.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            Launch Pipeline Simulator
+          </a>
+          <a href="#roadmap" class="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-slate-800/90 hover:bg-slate-800 text-slate-100 border border-slate-700 font-semibold text-sm transition-all">
+            Explore 15-Step Build
+          </a>
+        </div>
+      </div>
+
+      <!-- 4 Key Deliverable KPI Cards with Animated Counters -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-12 reveal">
+        <!-- KPI 1 -->
+        <div class="command-card rounded-2xl p-6 relative overflow-hidden">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-mono uppercase tracking-wider text-cyan-400">Docker Compose</span>
+            <span class="p-2 rounded-lg bg-cyan-500/10 text-cyan-400">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2" />
+              </svg>
+            </span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span class="kpi-counter text-3xl sm:text-4xl font-extrabold text-white" data-target="3">0</span>
+            <span class="text-lg font-bold text-cyan-300">Services</span>
+          </div>
+          <p class="text-xs text-slate-400 mt-2 leading-relaxed">
+            PostgreSQL 16, MinIO S3 &amp; Pipeline CLI orchestrated in one isolated network.
+          </p>
+        </div>
+
+        <!-- KPI 2 -->
+        <div class="command-card rounded-2xl p-6 relative overflow-hidden">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-mono uppercase tracking-wider text-amber-400">Medallion Storage</span>
+            <span class="p-2 rounded-lg bg-amber-500/10 text-amber-400">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
+              </svg>
+            </span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span class="kpi-counter text-3xl sm:text-4xl font-extrabold text-white" data-target="2">0</span>
+            <span class="text-lg font-bold text-amber-300">Lake Layers</span>
+          </div>
+          <p class="text-xs text-slate-400 mt-2 leading-relaxed">
+            Bronze untouched raw JSON &amp; Silver Hive-partitioned Parquet (<code class="text-amber-300">reading_date</code> / <code class="text-amber-300">city</code>).
+          </p>
+        </div>
+
+        <!-- KPI 3 -->
+        <div class="command-card rounded-2xl p-6 relative overflow-hidden">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-mono uppercase tracking-wider text-violet-400">Curriculum Plan</span>
+            <span class="p-2 rounded-lg bg-violet-500/10 text-violet-400">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+            </span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span class="kpi-counter text-3xl sm:text-4xl font-extrabold text-white" data-target="15">0</span>
+            <span class="text-lg font-bold text-violet-300">Build Steps</span>
+          </div>
+          <p class="text-xs text-slate-400 mt-2 leading-relaxed">
+            Hands-on engineering roadmap spanning Weeks 9 through 12 with checkpoints.
+          </p>
+        </div>
+
+        <!-- KPI 4 -->
+        <div class="command-card rounded-2xl p-6 relative overflow-hidden">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-mono uppercase tracking-wider text-emerald-400">CI Test Suite</span>
+            <span class="p-2 rounded-lg bg-emerald-500/10 text-emerald-400">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </span>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span class="kpi-counter text-3xl sm:text-4xl font-extrabold text-white" data-target="29">0</span>
+            <span class="text-lg font-bold text-emerald-300">Pytest Tests</span>
+          </div>
+          <p class="text-xs text-slate-400 mt-2 leading-relaxed">
+            22 Phase 1&ndash;2 tests + 7 new fast LocalFileSystem lake tests (no MinIO needed in CI).
+          </p>
+        </div>
+      </div>
+
+      <!-- "Why Employers Care" Callout Banner -->
+      <div class="reveal rounded-2xl p-6 sm:p-8 bg-gradient-to-r from-slate-900 via-[#131d33] to-slate-900 border border-cyan-500/30 shadow-xl relative overflow-hidden">
+        <div class="absolute top-0 right-0 w-64 h-64 bg-cyan-500/5 rounded-full blur-2xl -mr-16 -mt-16 pointer-events-none"></div>
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div class="space-y-2 max-w-3xl">
+            <div class="inline-flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-amber-400 font-semibold">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+              </svg>
+              Why Employers Care
+            </div>
+            <h2 class="text-xl sm:text-2xl font-bold text-white">Modern Lakehouse Architecture on Your Resume</h2>
+            <p class="text-sm sm:text-base text-slate-300 leading-relaxed">
+              Almost every data engineering job description lists <span class="text-cyan-300 font-medium">Docker</span>, <span class="text-amber-300 font-medium">S3 / Object Storage</span>, and <span class="text-violet-300 font-medium">Parquet</span>. Lakehouse architectures (columnar files in object storage + an embedded query engine on top) are today&rsquo;s dominant design, and <span class="text-emerald-300 font-medium">DuckDB</span> is one of the fastest-growing tools in the field.
+            </p>
+          </div>
+          <div class="lg:w-80 shrink-0 p-4 rounded-xl bg-slate-950/80 border border-slate-700/80">
+            <p class="text-xs font-mono text-slate-400 mb-1">Resume Ready Statement:</p>
+            <p class="text-sm italic text-cyan-200 font-medium leading-snug">
+              &ldquo;I built a containerized pipeline that writes a partitioned Parquet data lake to S3-compatible storage.&rdquo;
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 2: INTERACTIVE LAKEHOUSE ARCHITECTURE & PIPELINE SIMULATOR    -->
+    <!-- ===================================================================== -->
+    <section id="architecture" class="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-800/70">
+      <div class="mb-10 reveal">
+        <span class="text-xs font-mono uppercase tracking-widest text-cyan-400 font-semibold">System Topology &amp; Decoupled Stages</span>
+        <h2 class="text-2xl sm:text-4xl font-bold text-white mt-1">Interactive Lakehouse Architecture Simulator</h2>
+        <p class="text-sm sm:text-base text-slate-400 mt-2 max-w-3xl">
+          Select a CLI command below to trace live data paths inside the <code class="text-cyan-300 bg-slate-900 px-1.5 py-0.5 rounded">weather-platform</code> Docker network, inspect service DNS hostnames, and simulate container execution logs.
+        </p>
+      </div>
+
+      <!-- Pipeline Mode Controls -->
+      <div class="flex flex-wrap gap-2.5 mb-8 reveal" role="group" aria-label="Pipeline Execution Modes">
+        <button type="button" data-mode="ingest" class="sim-btn active px-4 py-2.5 rounded-xl text-xs sm:text-sm font-mono font-semibold border transition-all flex items-center gap-2 bg-amber-500/20 border-amber-400 text-amber-200 shadow-lg shadow-amber-500/10">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+          1. pipeline ingest
+        </button>
+        <button type="button" data-mode="load-postgres" class="sim-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-mono font-semibold border transition-all flex items-center gap-2 bg-slate-900/90 border-slate-700 text-slate-300 hover:border-cyan-500/50">
+          <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+          2. pipeline load-postgres
+        </button>
+        <button type="button" data-mode="run" class="sim-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-mono font-semibold border transition-all flex items-center gap-2 bg-slate-900/90 border-slate-700 text-slate-300 hover:border-emerald-500/50">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          3. pipeline run (Backfill)
+        </button>
+        <button type="button" data-mode="duckdb" class="sim-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-mono font-semibold border transition-all flex items-center gap-2 bg-slate-900/90 border-slate-700 text-slate-300 hover:border-violet-500/50">
+          <span class="w-2 h-2 rounded-full bg-violet-400"></span>
+          4. lake_query (DuckDB)
+        </button>
+      </div>
+
+      <!-- Architecture Diagram + Live Telemetry Panel -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 reveal">
+        <!-- Left 8 Cols: Interactive Visual Topology -->
+        <div class="xl:col-span-8 command-card rounded-2xl p-5 sm:p-7 relative">
+          <!-- Docker Compose Network Boundary Header -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-dashed border-cyan-500/30">
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-1 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono text-xs font-semibold">
+                docker-compose network: weather-platform
+              </span>
+              <span class="hidden sm:inline-flex items-center gap-1.5 text-xs text-emerald-400 font-mono">
+                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                service_healthy
+              </span>
+            </div>
+            <span class="text-xs font-mono text-slate-400">Internal DNS: postgres:5432 | minio:9000</span>
+          </div>
+
+          <!-- Responsive Node Grid + SVG Flow Overlay -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch relative">
+            <!-- Column 1: External API & Pipeline Container -->
+            <div class="flex flex-col justify-between gap-4">
+              <!-- Open-Meteo API Node -->
+              <div id="node-api" class="arch-node rounded-xl p-4 bg-slate-950/90 border-2 border-amber-400 shadow-md transition-all duration-300">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-mono uppercase text-slate-400">External Source</span>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300">HTTPS JSON</span>
+                </div>
+                <h3 class="font-bold text-white text-sm sm:text-base">Open-Meteo API</h3>
+                <p class="text-xs text-slate-400 mt-1">Hourly weather forecast &amp; historical archive for 5 cities.</p>
+              </div>
+
+              <!-- Animated Connector Indicator -->
+              <div class="flex items-center justify-center py-1">
+                <svg class="w-6 h-8 text-amber-400" viewBox="0 0 24 32" fill="none">
+                  <line id="svg-api-pipe" x1="12" y1="0" x2="12" y2="28" stroke="#F59E0B" stroke-width="2.5" class="flow-line active-flow" />
+                  <polygon points="7,24 17,24 12,31" fill="#F59E0B" />
+                </svg>
+              </div>
+
+              <!-- Pipeline Container Node -->
+              <div id="node-pipeline" class="arch-node rounded-xl p-4 bg-slate-900/95 border-2 border-cyan-400 shadow-lg transition-all duration-300">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-mono uppercase text-cyan-400">Job Container</span>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300">profiles: ["jobs"]</span>
+                </div>
+                <h3 class="font-bold text-white text-sm sm:text-base">weather-pipeline:latest</h3>
+                <p class="text-xs text-slate-400 mt-1">Multi-stage Python 3.12 + <code class="text-slate-200">uv</code>, non-root <code class="text-slate-200">app</code> user, Pydantic validation.</p>
+                <div class="mt-3 pt-2.5 border-t border-slate-800 flex flex-wrap gap-1.5 text-[10px] font-mono">
+                  <span class="px-2 py-0.5 rounded bg-slate-800 text-amber-300">ingest</span>
+                  <span class="px-2 py-0.5 rounded bg-slate-800 text-cyan-300">load-postgres</span>
+                  <span class="px-2 py-0.5 rounded bg-slate-800 text-emerald-300">run</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Column 2: MinIO Data Lake (Bronze & Silver) -->
+            <div class="flex flex-col justify-between gap-4">
+              <!-- Bronze Layer Node -->
+              <div id="node-bronze" class="arch-node rounded-xl p-4 bg-slate-950/90 border-2 border-amber-400 transition-all duration-300">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-mono uppercase text-amber-400 font-semibold">Bronze Layer (Raw)</span>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/15 text-amber-300">minio:9000</span>
+                </div>
+                <h3 class="font-bold text-white text-sm sm:text-base">MinIO S3 &bull; raw/</h3>
+                <p class="text-xs text-slate-400 mt-1">Untouched API payloads preserved for replayability.</p>
+                <div class="mt-2.5 p-2 rounded-lg bg-slate-900 border border-slate-800 font-mono text-[11px] text-amber-200 break-all">
+                  s3://weather-lake/raw/weather/date=YYYY-MM-DD/&lt;city&gt;.json
+                </div>
+              </div>
+
+              <!-- Silver Layer Node -->
+              <div id="node-silver" class="arch-node rounded-xl p-4 bg-slate-950/90 border-2 border-cyan-400 transition-all duration-300">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-mono uppercase text-cyan-400 font-semibold">Silver Layer (Curated)</span>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300">PyArrow Schema</span>
+                </div>
+                <h3 class="font-bold text-white text-sm sm:text-base">MinIO S3 &bull; curated/</h3>
+                <p class="text-xs text-slate-400 mt-1">Validated columnar Parquet, Hive-partitioned &amp; idempotent (<code class="text-cyan-300">delete_matching</code>).</p>
+                <div class="mt-2.5 p-2 rounded-lg bg-slate-900 border border-slate-800 font-mono text-[11px] text-cyan-200 break-all">
+                  .../curated/weather_readings/reading_date=.../city=.../part-0.parquet
+                </div>
+              </div>
+            </div>
+
+            <!-- Column 3: Consumers (PostgreSQL Star Schema & DuckDB) -->
+            <div class="flex flex-col justify-between gap-4">
+              <!-- PostgreSQL Star Schema Node -->
+              <div id="node-postgres" class="arch-node rounded-xl p-4 bg-slate-950/90 border border-slate-700 opacity-60 transition-all duration-300">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-mono uppercase text-emerald-400 font-semibold">Warehouse (OLTP/BI)</span>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/15 text-emerald-300">postgres:5432</span>
+                </div>
+                <h3 class="font-bold text-white text-sm sm:text-base">PostgreSQL 16 Star Schema</h3>
+                <p class="text-xs text-slate-400 mt-1">Reads from Silver Parquet via <code class="text-slate-200">read_curated_day()</code>. Rebuilt cleanly anytime.</p>
+                <div class="mt-2.5 flex items-center gap-2 text-[11px] font-mono text-emerald-300">
+                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  healthcheck: pg_isready
+                </div>
+              </div>
+
+              <!-- DuckDB Analytics Node -->
+              <div id="node-duckdb" class="arch-node rounded-xl p-4 bg-slate-950/90 border border-slate-700 opacity-60 transition-all duration-300">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-mono uppercase text-violet-400 font-semibold">In-Process OLAP</span>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-violet-500/15 text-violet-300">httpfs + S3</span>
+                </div>
+                <h3 class="font-bold text-white text-sm sm:text-base">DuckDB Ad-Hoc Analytics</h3>
+                <p class="text-xs text-slate-400 mt-1">Queries Parquet directly over S3 with <code class="text-violet-300">read_parquet()</code> &mdash; zero DB server required.</p>
+                <div class="mt-2.5 p-2 rounded-lg bg-slate-900 border border-slate-800 font-mono text-[11px] text-violet-200">
+                  hive_partitioning = true
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- MinIO Web Console Footer Note -->
+          <div class="mt-5 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span>Host Port Mappings: <code class="text-slate-200">localhost:5432</code> (DB) &bull; <code class="text-slate-200">localhost:9000</code> (S3 API) &bull; <code class="text-amber-300">localhost:9001</code> (MinIO Console)</span>
+            <span class="font-mono text-emerald-400">Volumes: pgdata, miniodata</span>
+          </div>
+        </div>
+
+        <!-- Right 4 Cols: Simulated Terminal & Architectural Insight -->
+        <div class="xl:col-span-4 flex flex-col gap-5">
+          <!-- Simulated Terminal Box -->
+          <div class="command-card rounded-2xl overflow-hidden flex flex-col flex-1">
+            <div class="px-4 py-3 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <span class="w-3 h-3 rounded-full bg-rose-500/80"></span>
+                <span class="w-3 h-3 rounded-full bg-amber-500/80"></span>
+                <span class="w-3 h-3 rounded-full bg-emerald-500/80"></span>
+                <span class="ml-2 text-xs font-mono text-slate-400">bash &mdash; weather-platform</span>
+              </div>
+              <span class="text-[11px] font-mono text-emerald-400">exit 0</span>
+            </div>
+            <div class="p-4 bg-[#070B14] font-mono text-xs leading-relaxed flex-1 overflow-x-auto">
+              <div id="sim-command" class="text-cyan-300 font-semibold mb-3">$ docker compose run --rm pipeline ingest --date 2026-11-10</div>
+              <pre id="sim-logs" class="text-slate-300 whitespace-pre-wrap">INFO  Starting weather_pipeline.pipeline [command=ingest]
+INFO  Connected to MinIO S3 endpoint minio:9000 (bucket=weather-lake)
+INFO  Saved raw JSON -> raw/weather/date=2026-11-10/cebu.json
+INFO  Saved raw JSON -> raw/weather/date=2026-11-10/davao.json
+INFO  Saved raw JSON -> raw/weather/date=2026-11-10/manila.json
+INFO  Validated 120 WeatherReading records against LAKE_SCHEMA
+INFO  2026-11-10: wrote 120 readings to the lake (Hive partitioned)
+✓ Process exited with status 0</pre>
+            </div>
+          </div>
+
+          <!-- Architectural Explanation Card -->
+          <div class="command-card rounded-2xl p-5 border-l-4 border-l-cyan-400">
+            <h4 id="sim-title" class="text-sm font-bold text-white mb-1.5">Stage 1: Decoupled Ingestion (API &rarr; Lake)</h4>
+            <p id="sim-desc" class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              <code class="text-amber-300">ingest</code> talks <strong>only</strong> to Open-Meteo and MinIO. Even if PostgreSQL is down for maintenance, raw JSON lands safely in Bronze and validated Parquet lands in Silver.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 3: INTERACTIVE CHARTS & DATA LAKE VISUALIZATIONS              -->
+    <!-- ===================================================================== -->
+    <section id="analytics" class="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-800/70">
+      <div class="mb-10 reveal">
+        <span class="text-xs font-mono uppercase tracking-widest text-violet-400 font-semibold">Storage Formats &amp; Serverless SQL</span>
+        <h2 class="text-2xl sm:text-4xl font-bold text-white mt-1">Parquet Efficiency &amp; DuckDB Lake Explorer</h2>
+        <p class="text-sm sm:text-base text-slate-400 mt-2 max-w-3xl">
+          Compare row-based CSV/JSON against columnar Parquet with Hive partitioning, and explore live analytics queries executed directly over S3 Parquet files via <code class="text-violet-300">lake_query.py</code>.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 reveal">
+        <!-- Chart 1: CSV/JSON vs Columnar Parquet -->
+        <div class="command-card rounded-2xl p-6 flex flex-col justify-between">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <span class="text-xs font-mono text-amber-400 uppercase">Week 11 Storage Benchmark</span>
+                <h3 class="text-lg sm:text-xl font-bold text-white">Row (CSV/JSON) vs. Columnar Parquet</h3>
+              </div>
+              <div class="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
+                <button type="button" data-parquet-metric="storage" class="parquet-tab active px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 transition-all">Size (MB)</button>
+                <button type="button" data-parquet-metric="scan" class="parquet-tab px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition-all">2/10 Cols Scan</button>
+              </div>
+            </div>
+            <p id="parquet-caption" class="text-xs sm:text-sm text-slate-400 mb-5">
+              Parquet compresses each column independently with explicit PyArrow types, achieving <strong class="text-cyan-300">5&ndash;10&times; smaller</strong> storage footprints than raw CSV/JSON.
+            </p>
+          </div>
+
+          <div class="relative h-64 w-full">
+            <canvas id="parquetChart"></canvas>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 mt-5 pt-4 border-t border-slate-800/80 text-center">
+            <div class="p-2.5 rounded-xl bg-slate-950/80">
+              <div class="text-xs text-slate-400">Compression</div>
+              <div class="text-sm sm:text-base font-bold text-cyan-400 font-mono">5&ndash;10&times; Smaller</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-950/80">
+              <div class="text-xs text-slate-400">Schema Contract</div>
+              <div class="text-sm sm:text-base font-bold text-amber-400 font-mono">pa.schema()</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-950/80">
+              <div class="text-xs text-slate-400">Pruning</div>
+              <div class="text-sm sm:text-base font-bold text-emerald-400 font-mono">key=value/</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chart 2: DuckDB Lake Query Explorer -->
+        <div class="command-card rounded-2xl p-6 flex flex-col justify-between">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <span class="text-xs font-mono text-violet-400 uppercase">Week 12 lake_query.py Output</span>
+                <h3 class="text-lg sm:text-xl font-bold text-white">DuckDB S3 Parquet Query Results</h3>
+              </div>
+              <div class="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
+                <button type="button" data-duck-metric="temp" class="duck-tab active px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-500/20 text-violet-300 transition-all">Temp (&deg;C)</button>
+                <button type="button" data-duck-metric="rain" class="duck-tab px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white transition-all">Rain (mm)</button>
+              </div>
+            </div>
+            <p id="duck-caption" class="text-xs sm:text-sm text-slate-400 mb-5">
+              Querying <code class="text-violet-300">s3://weather-lake/curated/weather_readings/**/*.parquet</code> with <code class="text-cyan-300">hive_partitioning = true</code> across Cebu, Davao, Manila &amp; Singapore.
+            </p>
+          </div>
+
+          <div class="relative h-64 w-full">
+            <canvas id="duckdbChart"></canvas>
+          </div>
+
+          <!-- Live DuckDB SQL Snippet -->
+          <div class="mt-5 p-3.5 rounded-xl bg-[#070B14] border border-slate-800 font-mono text-[11px] text-slate-300 overflow-x-auto">
+            <div class="flex items-center justify-between text-[10px] text-violet-400 uppercase mb-1">
+              <span id="duck-sql-label">DAILY_SUMMARY_SQL (DuckDB 2.0)</span>
+              <span>No DB Server</span>
+            </div>
+            <pre id="duck-sql-preview" class="leading-relaxed text-cyan-200">SELECT reading_date, city, ROUND(AVG(temperature_c), 1) AS avg_temp_c,
+       MAX(temperature_c) AS max_temp_c
+FROM read_parquet($lake_glob, hive_partitioning = true)
+GROUP BY ALL ORDER BY reading_date, city;</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 4: WEEKLY CURRICULUM & INTERACTIVE CONCEPT CARDS              -->
+    <!-- ===================================================================== -->
+    <section id="curriculum" class="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-800/70">
+      <div class="mb-8 reveal">
+        <span class="text-xs font-mono uppercase tracking-widest text-cyan-400 font-semibold">Core Concepts &amp; Plain English</span>
+        <h2 class="text-2xl sm:text-4xl font-bold text-white mt-1">Weeks 9&ndash;12 Curriculum Explorer</h2>
+        <p class="text-sm sm:text-base text-slate-400 mt-2 max-w-3xl">
+          Filter by week and click any concept card to expand its architectural rationale and production implementation details.
+        </p>
+      </div>
+
+      <!-- Filter Tabs -->
+      <div class="flex flex-wrap gap-2 mb-8 reveal" role="tablist" aria-label="Filter Concepts by Week">
+        <button type="button" data-week="all" class="week-filter-btn active px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition-all">
+          All Weeks (20)
+        </button>
+        <button type="button" data-week="9" class="week-filter-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-500/40 transition-all">
+          Week 9: Docker
+        </button>
+        <button type="button" data-week="10" class="week-filter-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-500/40 transition-all">
+          Week 10: Compose
+        </button>
+        <button type="button" data-week="11" class="week-filter-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-500/40 transition-all">
+          Week 11: Object Storage &amp; Parquet
+        </button>
+        <button type="button" data-week="12" class="week-filter-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 text-slate-300 border border-slate-700 hover:border-cyan-500/40 transition-all">
+          Week 12: DuckDB &amp; Lakehouse
+        </button>
+      </div>
+
+      <!-- Concept Cards Grid (Populated via JS) -->
+      <div id="concepts-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 reveal"></div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 5: 15-STEP BUILD ROADMAP & PRODUCTION CODE VAULT              -->
+    <!-- ===================================================================== -->
+    <section id="roadmap" class="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-800/70">
+      <div class="mb-10 reveal">
+        <span class="text-xs font-mono uppercase tracking-widest text-amber-400 font-semibold">End-to-End Implementation</span>
+        <h2 class="text-2xl sm:text-4xl font-bold text-white mt-1">15-Step Build Roadmap &amp; Code Vault</h2>
+        <p class="text-sm sm:text-base text-slate-400 mt-2 max-w-3xl">
+          Follow the exact 15-step progression across Weeks 9&ndash;12, and inspect or copy the production-ready configuration and Python modules below.
+        </p>
+      </div>
+
+      <!-- 15-Step Interactive Accordion Grouped by Week -->
+      <div id="roadmap-accordion" class="space-y-4 mb-16 reveal"></div>
+
+      <!-- Production Code Vault -->
+      <div id="code-vault" class="reveal scroll-mt-24">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <span class="text-xs font-mono uppercase tracking-wider text-cyan-400">Copy-Paste Ready Source Files</span>
+            <h3 class="text-xl sm:text-2xl font-bold text-white">Production Code Vault</h3>
+          </div>
+          <button type="button" id="copy-code-btn" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs sm:text-sm shadow-lg shadow-cyan-500/20 transition-all">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+            Copy File Code
+          </button>
+        </div>
+
+        <div class="command-card rounded-2xl overflow-hidden">
+          <!-- File Tabs -->
+          <div class="flex overflow-x-auto bg-slate-950 border-b border-slate-800 px-2 pt-2 gap-1" role="tablist">
+            <button type="button" data-file="dockerfile" class="code-tab active px-4 py-2.5 rounded-t-xl text-xs font-mono font-semibold bg-[#0B1120] text-cyan-300 border-t border-x border-slate-800 whitespace-nowrap">
+              Dockerfile
+            </button>
+            <button type="button" data-file="compose" class="code-tab px-4 py-2.5 rounded-t-xl text-xs font-mono font-semibold text-slate-400 hover:text-slate-200 whitespace-nowrap">
+              docker-compose.yml
+            </button>
+            <button type="button" data-file="lake" class="code-tab px-4 py-2.5 rounded-t-xl text-xs font-mono font-semibold text-slate-400 hover:text-slate-200 whitespace-nowrap">
+              weather_pipeline/lake.py
+            </button>
+            <button type="button" data-file="lake_query" class="code-tab px-4 py-2.5 rounded-t-xl text-xs font-mono font-semibold text-slate-400 hover:text-slate-200 whitespace-nowrap">
+              weather_pipeline/lake_query.py
+            </button>
+            <button type="button" data-file="pipeline" class="code-tab px-4 py-2.5 rounded-t-xl text-xs font-mono font-semibold text-slate-400 hover:text-slate-200 whitespace-nowrap">
+              weather_pipeline/pipeline.py
+            </button>
+            <button type="button" data-file="tests" class="code-tab px-4 py-2.5 rounded-t-xl text-xs font-mono font-semibold text-slate-400 hover:text-slate-200 whitespace-nowrap">
+              tests/test_lake.py
+            </button>
+          </div>
+
+          <!-- File Meta Banner -->
+          <div class="px-5 py-2.5 bg-slate-900/90 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
+            <span id="code-filepath">Dockerfile (Multi-stage python:3.12-slim + uv + non-root app)</span>
+            <span id="code-badge" class="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300">Week 9 &bull; Step 2</span>
+          </div>
+
+          <!-- Code Container -->
+          <pre id="code-display" class="p-5 bg-[#070B14] text-slate-200 font-mono text-xs sm:text-[13px] leading-relaxed overflow-x-auto max-h-[520px]"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 6: "BREAK IT ON PURPOSE" LAB & SOS TROUBLESHOOTING            -->
+    <!-- ===================================================================== -->
+    <section id="chaos-lab" class="py-16 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-800/70">
+      <!-- Part A: Break It on Purpose Lab -->
+      <div class="mb-10 reveal">
+        <span class="text-xs font-mono uppercase tracking-widest text-rose-400 font-semibold">Chaos Engineering Experiments</span>
+        <h2 class="text-2xl sm:text-4xl font-bold text-white mt-1">&ldquo;Break It on Purpose&rdquo; Lab</h2>
+        <p class="text-sm sm:text-base text-slate-400 mt-2 max-w-3xl">
+          Predict what fails before clicking each experiment card to reveal the exact error symptom and underlying distributed-systems lesson.
+        </p>
+      </div>
+
+      <div id="chaos-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 mb-20 reveal"></div>
+
+      <!-- Part B: Searchable SOS Troubleshooting Explorer -->
+      <div class="reveal">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+          <div>
+            <span class="text-xs font-mono uppercase tracking-widest text-amber-400 font-semibold">Rapid Diagnostics</span>
+            <h3 class="text-2xl sm:text-3xl font-bold text-white mt-1">SOS Troubleshooting Explorer</h3>
+          </div>
+          <!-- Search Input -->
+          <div class="relative w-full md:w-80">
+            <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input id="sos-search" type="text" placeholder="Search error (e.g., 5432, httpfs, minio)..." class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-cyan-400" />
+          </div>
+        </div>
+
+        <div id="sos-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- SECTION 7: INTERACTIVE DEFINITION OF DONE & INTERVIEW PITCH           -->
+    <!-- ===================================================================== -->
+    <section id="checklist" class="py-16 sm:py-24 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto border-t border-slate-800/70">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 reveal">
+        <!-- Left 7 Cols: Interactive Definition of Done Checklist -->
+        <div class="lg:col-span-7 command-card rounded-2xl p-6 sm:p-8">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <span class="text-xs font-mono uppercase tracking-wider text-emerald-400 font-semibold">Phase 3 Readiness</span>
+              <h2 class="text-2xl font-bold text-white">Definition of Done Checklist</h2>
+            </div>
+            <button type="button" id="reset-checklist-btn" class="text-xs font-mono text-slate-400 hover:text-rose-400 underline transition-colors">
+              Reset Progress
+            </button>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="mb-6">
+            <div class="flex items-center justify-between text-xs font-mono mb-2">
+              <span class="text-slate-300">Completion Progress</span>
+              <span id="checklist-progress-text" class="text-emerald-400 font-bold">0 / 8 (0%)</span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+              <div id="checklist-progress-bar" class="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-500" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Checklist Items -->
+          <div id="dod-items" class="space-y-3"></div>
+        </div>
+
+        <!-- Right 5 Cols: Interview Talking Points Card -->
+        <div class="lg:col-span-5 flex flex-col justify-between command-card rounded-2xl p-6 sm:p-8 border-t-4 border-t-violet-500">
+          <div>
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-500/15 border border-violet-500/30 text-violet-300 text-xs font-mono font-semibold mb-4">
+              Behavioral &amp; System Design Pitch
+            </div>
+            <h3 class="text-2xl font-bold text-white mb-3">Interview Talking Points</h3>
+            <p class="text-xs sm:text-sm text-slate-400 mb-5">
+              Use this concise, high-signal architectural summary when discussing your data lakehouse project in technical interviews:
+            </p>
+
+            <blockquote id="interview-pitch-text" class="p-5 rounded-xl bg-slate-950/90 border border-slate-800 text-sm text-slate-200 leading-relaxed space-y-3">
+              <p>
+                &ldquo;I containerized the pipeline with a <span class="text-cyan-300 font-semibold">multi-stage Dockerfile using uv</span>, running as a <span class="text-cyan-300 font-semibold">non-root user</span>, with dependency layers ordered for build caching. <span class="text-cyan-300 font-semibold">Docker Compose</span> runs PostgreSQL, <span class="text-amber-300 font-semibold">MinIO</span> as S3-compatible object storage, and the pipeline as an on-demand job that waits on <span class="text-emerald-300 font-semibold">healthchecks</span>.
+              </p>
+              <p>
+                The pipeline writes a <span class="text-amber-300 font-semibold">medallion-style lake</span>: raw API JSON in a bronze layer, and validated data as <span class="text-cyan-300 font-semibold">Parquet with an explicit Arrow schema</span> in a silver layer, Hive-partitioned by date and city. Writes use partition overwrite, so backfills are <span class="text-emerald-300 font-semibold">idempotent</span>.
+              </p>
+              <p>
+                The warehouse load reads from the lake, not the API, so stages are decoupled and the warehouse can be rebuilt at any time. For ad-hoc analysis I query the Parquet directly from S3 with <span class="text-violet-300 font-semibold">DuckDB</span>. Lake tests run against PyArrow&rsquo;s <span class="text-emerald-300 font-semibold">local filesystem</span>, so they need no external services in CI.&rdquo;
+              </p>
+            </blockquote>
+          </div>
+
+          <div class="mt-6 pt-4 border-t border-slate-800 flex items-center justify-between gap-3">
+            <span class="text-xs text-slate-400">Ready for portfolio &amp; behavioral rounds</span>
+            <button type="button" id="copy-pitch-btn" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-violet-600/25 transition-all">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+              Copy Pitch
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="relative z-10 border-t border-slate-800/80 bg-[#080D19] py-10 px-4 sm:px-6 lg:px-8">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+        <span>Phase 3 Data Engineering Curriculum &bull; Weeks 9&ndash;12 (Docker, MinIO, Parquet &amp; DuckDB)</span>
+      </div>
+      <div class="flex items-center gap-4">
+        <a href="#overview" class="hover:text-cyan-400 transition-colors">Back to Top &uarr;</a>
+        <span>Next Up: Phase 4 (dbt Gold Layer &amp; Cloud Warehouses)</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- JAVASCRIPT: DATA, SIMULATOR, CHARTS & INTERACTIVITY                   -->
+  <!-- ===================================================================== -->
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      // -------------------------------------------------------------------
+      // 1. TOAST & SAFE IFRAME CLIPBOARD HELPER
+      // -------------------------------------------------------------------
+      const toastEl = document.getElementById('toast');
+      const toastMsgEl = document.getElementById('toast-message');
+      let toastTimeout;
+
+      function showToast(message) {
+        toastMsgEl.textContent = message;
+        toastEl.classList.remove('translate-y-12', 'opacity-0');
+        toastEl.classList.add('translate-y-0', 'opacity-100');
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          toastEl.classList.add('translate-y-12', 'opacity-0');
+          toastEl.classList.remove('translate-y-0', 'opacity-100');
+        }, 2600);
+      }
+
+      function copyTextToClipboard(text, successLabel = 'Copied to clipboard!') {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          showToast(successLabel);
+        } catch (err) {
+          showToast('Unable to copy automatically — please select and copy.');
+        }
+        document.body.removeChild(textarea);
+      }
+
+      // -------------------------------------------------------------------
+      // 2. MOBILE NAVIGATION & SCROLL-SPY
+      // -------------------------------------------------------------------
+      const mobileBtn = document.getElementById('mobile-menu-btn');
+      const mobileMenu = document.getElementById('mobile-menu');
+      const iconOpen = document.getElementById('menu-icon-open');
+      const iconClose = document.getElementById('menu-icon-close');
+
+      mobileBtn.addEventListener('click', () => {
+        const isOpen = !mobileMenu.classList.contains('hidden');
+        mobileMenu.classList.toggle('hidden');
+        iconOpen.classList.toggle('hidden');
+        iconClose.classList.toggle('hidden');
+        mobileBtn.setAttribute('aria-expanded', String(!isOpen));
+      });
+
+      document.querySelectorAll('.mobile-nav-link').forEach(link => {
+        link.addEventListener('click', () => {
+          mobileMenu.classList.add('hidden');
+          iconOpen.classList.remove('hidden');
+          iconClose.classList.add('hidden');
+          mobileBtn.setAttribute('aria-expanded', 'false');
+        });
+      });
+
+      // Scroll-spy for desktop nav
+      const sections = document.querySelectorAll('main section[id]');
+      const navLinks = document.querySelectorAll('.nav-link');
+
+      window.addEventListener('scroll', () => {
+        let current = '';
+        sections.forEach(sec => {
+          const top = sec.offsetTop - 130;
+          if (window.scrollY >= top) {
+            current = sec.getAttribute('id');
+          }
+        });
+        navLinks.forEach(link => {
+          link.classList.remove('active');
+          if (link.getAttribute('href') === `#${current}`) {
+            link.classList.add('active');
+          }
+        });
+      }, { passive: true });
+
+      // -------------------------------------------------------------------
+      // 3. INTERSECTION OBSERVER: REVEAL ANIMATIONS & KPI COUNTERS
+      // -------------------------------------------------------------------
+      let countersStarted = false;
+      function animateCounters() {
+        if (countersStarted) return;
+        countersStarted = true;
+        document.querySelectorAll('.kpi-counter').forEach(counter => {
+          const target = parseInt(counter.dataset.target, 10);
+          const duration = 1200;
+          const startTime = performance.now();
+
+          function update(now) {
+            const elapsed = now - startTime;
+            const progress = Math.min(elapsed / duration, 1);
+            // Ease-out cubic
+            const ease = 1 - Math.pow(1 - progress, 3);
+            counter.textContent = Math.round(ease * target);
+            if (progress < 1) {
+              requestAnimationFrame(update);
+            } else {
+              counter.textContent = target;
+            }
+          }
+          requestAnimationFrame(update);
+        });
+      }
+
+      const revealObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('visible');
+            if (entry.target.querySelector('.kpi-counter')) {
+              animateCounters();
+            }
+          }
+        });
+      }, { threshold: 0.12 });
+
+      document.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+
+      // -------------------------------------------------------------------
+      // 4. INTERACTIVE PIPELINE ARCHITECTURE SIMULATOR
+      // -------------------------------------------------------------------
+      const simModes = {
+        ingest: {
+          activeNodes: ['node-api', 'node-pipeline', 'node-bronze', 'node-silver'],
+          borderColors: {
+            'node-api': 'border-amber-400',
+            'node-pipeline': 'border-cyan-400',
+            'node-bronze': 'border-amber-400',
+            'node-silver': 'border-cyan-400'
+          },
+          command: '$ docker compose run --rm pipeline ingest --date 2026-11-10',
+          logs: `INFO  Starting weather_pipeline.pipeline [command=ingest]
+INFO  Connected to MinIO S3 endpoint minio:9000 (bucket=weather-lake)
+INFO  Saved raw JSON -> raw/weather/date=2026-11-10/cebu.json
+INFO  Saved raw JSON -> raw/weather/date=2026-11-10/davao.json
+INFO  Saved raw JSON -> raw/weather/date=2026-11-10/manila.json
+INFO  Validated 120 WeatherReading records against LAKE_SCHEMA
+INFO  2026-11-10: wrote 120 readings to the lake (Hive partitioned)
+✓ Process exited with status 0`,
+          title: 'Stage 1: Decoupled Ingestion (Open-Meteo API → MinIO Lake)',
+          desc: '<code class="text-amber-300">ingest</code> talks <strong>only</strong> to Open-Meteo and MinIO. Even if PostgreSQL is offline, raw JSON lands safely in Bronze and validated Parquet lands in Silver.'
+        },
+        'load-postgres': {
+          activeNodes: ['node-silver', 'node-pipeline', 'node-postgres'],
+          borderColors: {
+            'node-silver': 'border-cyan-400',
+            'node-pipeline': 'border-cyan-400',
+            'node-postgres': 'border-emerald-400'
+          },
+          command: '$ docker compose run --rm pipeline load-postgres --date 2026-11-10',
+          logs: `INFO  Starting weather_pipeline.pipeline [command=load-postgres]
+INFO  Connected to PostgreSQL at postgres:5432 (db=weather)
+INFO  Reading Silver Parquet from s3://weather-lake/curated/weather_readings/reading_date=2026-11-10/
+INFO  Re-validated 120 rows with WeatherReading.model_validate()
+INFO  Synced warehouse.dim_location (5 cities)
+INFO  2026-11-10: 120 lake rows -> 120 fact rows
+✓ Process exited with status 0 (0 external API calls made!)`,
+          title: 'Stage 2: Warehouse Load (Silver Parquet → PostgreSQL 16)',
+          desc: '<code class="text-cyan-300">load-postgres</code> reads from the Silver Parquet layer instead of the API. The data lake is the single source of truth—you can rebuild the entire warehouse anytime.'
+        },
+        run: {
+          activeNodes: ['node-api', 'node-pipeline', 'node-bronze', 'node-silver', 'node-postgres'],
+          borderColors: {
+            'node-api': 'border-amber-400',
+            'node-pipeline': 'border-cyan-400',
+            'node-bronze': 'border-amber-400',
+            'node-silver': 'border-cyan-400',
+            'node-postgres': 'border-emerald-400'
+          },
+          command: '$ docker compose run --rm pipeline run --start 2026-11-04 --end 2026-11-10',
+          logs: `INFO  Backfilling 7 dates (2026-11-04 .. 2026-11-10) across 5 cities
+INFO  [ingest] Partition overwrite (delete_matching) -> 840 total Parquet rows
+INFO  [load-postgres] Loaded 840 fact rows into warehouse.fact_weather_readings
+INFO  Idempotency check: re-running same range produces identical row counts
+✓ Pipeline run completed cleanly (exit code 0)`,
+          title: 'Full Orchestrated Backfill (ingest + load-postgres)',
+          desc: 'Runs <code class="text-amber-300">ingest</code> followed by <code class="text-cyan-300">load-postgres</code> across a date range. Because both Parquet writes (<code class="text-emerald-300">delete_matching</code>) and Postgres loads are idempotent, re-runs never create duplicates.'
+        },
+        duckdb: {
+          activeNodes: ['node-silver', 'node-duckdb'],
+          borderColors: {
+            'node-silver': 'border-cyan-400',
+            'node-duckdb': 'border-violet-400'
+          },
+          command: '$ uv run python -m weather_pipeline.lake_query',
+          logs: `=== Daily summary ===
+(datetime.date(2026, 11, 10), 'Cebu',   24, 26.4, 30.6, 9.3)
+(datetime.date(2026, 11, 10), 'Davao',  24, 25.4, 29.0, 17.7)
+(datetime.date(2026, 11, 10), 'Manila', 24, 29.1, 33.4, 0.1)
+
+=== Wettest day ===
+('Singapore', datetime.date(2026, 11, 9), 29.7)
+('Davao',     datetime.date(2026, 11, 10), 17.7)`,
+          title: 'Serverless Lakehouse Queries (DuckDB + httpfs over S3)',
+          desc: 'DuckDB runs embedded inside Python with <code class="text-violet-300">INSTALL httpfs</code> and <code class="text-violet-300">CREATE SECRET</code>, querying Hive-partitioned Parquet straight from MinIO with zero database server running.'
+        }
+      };
+
+      const allNodeIds = ['node-api', 'node-pipeline', 'node-bronze', 'node-silver', 'node-postgres', 'node-duckdb'];
+      const simButtons = document.querySelectorAll('.sim-btn');
+
+      simButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const modeKey = btn.dataset.mode;
+          const data = simModes[modeKey];
+          if (!data) return;
+
+          // Update button active styles
+          simButtons.forEach(b => {
+            b.classList.remove('active', 'bg-amber-500/20', 'border-amber-400', 'text-amber-200', 'bg-cyan-500/20', 'border-cyan-400', 'text-cyan-200', 'bg-emerald-500/20', 'border-emerald-400', 'text-emerald-200', 'bg-violet-500/20', 'border-violet-400', 'text-violet-200');
+            b.classList.add('bg-slate-900/90', 'border-slate-700', 'text-slate-300');
+          });
+          btn.classList.remove('bg-slate-900/90', 'border-slate-700', 'text-slate-300');
+          if (modeKey === 'ingest') btn.classList.add('active', 'bg-amber-500/20', 'border-amber-400', 'text-amber-200');
+          if (modeKey === 'load-postgres') btn.classList.add('active', 'bg-cyan-500/20', 'border-cyan-400', 'text-cyan-200');
+          if (modeKey === 'run') btn.classList.add('active', 'bg-emerald-500/20', 'border-emerald-400', 'text-emerald-200');
+          if (modeKey === 'duckdb') btn.classList.add('active', 'bg-violet-500/20', 'border-violet-400', 'text-violet-200');
+
+          // Highlight active nodes
+          allNodeIds.forEach(id => {
+            const el = document.getElementById(id);
+            el.classList.remove('border-2', 'border-amber-400', 'border-cyan-400', 'border-emerald-400', 'border-violet-400', 'opacity-100', 'scale-[1.01]');
+            if (data.activeNodes.includes(id)) {
+              el.classList.remove('opacity-60', 'border-slate-700');
+              el.classList.add('border-2', data.borderColors[id], 'opacity-100', 'scale-[1.01]');
+            } else {
+              el.classList.add('border', 'border-slate-700', 'opacity-50');
+            }
+          });
+
+          // Update terminal & explanation
+          document.getElementById('sim-command').textContent = data.command;
+          document.getElementById('sim-logs').textContent = data.logs;
+          document.getElementById('sim-title').textContent = data.title;
+          document.getElementById('sim-desc').innerHTML = data.desc;
+        });
+      });
+
+      // -------------------------------------------------------------------
+      // 5. CHART.JS VISUALIZATIONS
+      // -------------------------------------------------------------------
+      Chart.defaults.color = '#94A3B8';
+      Chart.defaults.font.family = "'Inter', sans-serif";
+
+      // Chart 1: CSV/JSON vs Parquet
+      const parquetCtx = document.getElementById('parquetChart').getContext('2d');
+      const parquetDataSets = {
+        storage: {
+          label: '1-Year Weather Dataset Footprint (MB)',
+          labels: ['Raw JSON (Bronze)', 'Uncompressed CSV', 'Columnar Parquet (Snappy)'],
+          data: [145, 100, 14],
+          colors: ['rgba(245, 158, 11, 0.75)', 'rgba(148, 163, 184, 0.65)', 'rgba(6, 182, 212, 0.85)'],
+          borders: ['#F59E0B', '#94A3B8', '#06B6D4'],
+          caption: 'Parquet compresses each column independently with explicit PyArrow types, achieving <strong class="text-cyan-300">5&ndash;10&times; smaller</strong> storage footprints than raw CSV/JSON.'
+        },
+        scan: {
+          label: 'Data Scanned for 2-Column Query (%)',
+          labels: ['Raw JSON (Full Parse)', 'CSV (Row-by-Row Scan)', 'Parquet (Column Projection)'],
+          data: [100, 100, 20],
+          colors: ['rgba(245, 158, 11, 0.75)', 'rgba(148, 163, 184, 0.65)', 'rgba(16, 185, 129, 0.85)'],
+          borders: ['#F59E0B', '#94A3B8', '#10B981'],
+          caption: 'Reading 2 of 10 columns in Parquet reads <strong class="text-emerald-300">only those 2 columns (20% I/O)</strong>, while Hive partitioning skips irrelevant date/city folders.'
+        }
+      };
+
+      const parquetChart = new Chart(parquetCtx, {
+        type: 'bar',
+        data: {
+          labels: parquetDataSets.storage.labels,
+          datasets: [{
+            label: parquetDataSets.storage.label,
+            data: parquetDataSets.storage.data,
+            backgroundColor: parquetDataSets.storage.colors,
+            borderColor: parquetDataSets.storage.borders,
+            borderWidth: 2,
+            borderRadius: 10,
+            barPercentage: 0.55
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: '#0F172A',
+              borderColor: '#334155',
+              borderWidth: 1,
+              padding: 10
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              grid: { color: 'rgba(148, 163, 184, 0.1)' }
+            },
+            x: {
+              grid: { display: false }
+            }
+          }
+        }
+      });
+
+      document.querySelectorAll('.parquet-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          const metric = tab.dataset.parquetMetric;
+          const ds = parquetDataSets[metric];
+          document.querySelectorAll('.parquet-tab').forEach(t => {
+            t.classList.remove('active', 'bg-cyan-500/20', 'text-cyan-300');
+            t.classList.add('text-slate-400');
+          });
+          tab.classList.add('active', 'bg-cyan-500/20', 'text-cyan-300');
+          tab.classList.remove('text-slate-400');
+
+          parquetChart.data.labels = ds.labels;
+          parquetChart.data.datasets[0].label = ds.label;
+          parquetChart.data.datasets[0].data = ds.data;
+          parquetChart.data.datasets[0].backgroundColor = ds.colors;
+          parquetChart.data.datasets[0].borderColor = ds.borders;
+          parquetChart.update();
+          document.getElementById('parquet-caption').innerHTML = ds.caption;
+        });
+      });
+
+      // Chart 2: DuckDB Lake Query Explorer
+      const duckCtx = document.getElementById('duckdbChart').getContext('2d');
+      const duckModes = {
+        temp: {
+          datasets: [
+            {
+              label: 'Avg Temp (°C)',
+              data: [26.4, 25.4, 29.1, 27.8],
+              backgroundColor: 'rgba(6, 182, 212, 0.8)',
+              borderColor: '#06B6D4',
+              borderWidth: 2,
+              borderRadius: 8
+            },
+            {
+              label: 'Max Temp (°C)',
+              data: [30.6, 29.0, 33.4, 31.5],
+              backgroundColor: 'rgba(245, 158, 11, 0.8)',
+              borderColor: '#F59E0B',
+              borderWidth: 2,
+              borderRadius: 8
+            }
+          ],
+          sqlLabel: 'DAILY_SUMMARY_SQL (DuckDB 2.0)',
+          sql: `SELECT reading_date, city, ROUND(AVG(temperature_c), 1) AS avg_temp_c,
+       MAX(temperature_c) AS max_temp_c
+FROM read_parquet($lake_glob, hive_partitioning = true)
+GROUP BY ALL ORDER BY reading_date, city;`
+        },
+        rain: {
+          datasets: [
+            {
+              label: 'Total Rain (mm)',
+              data: [9.3, 17.7, 0.1, 29.7],
+              backgroundColor: [
+                'rgba(139, 92, 246, 0.75)',
+                'rgba(6, 182, 212, 0.85)',
+                'rgba(148, 163, 184, 0.6)',
+                'rgba(139, 92, 246, 0.95)'
+              ],
+              borderColor: ['#8B5CF6', '#06B6D4', '#94A3B8', '#A78BFA'],
+              borderWidth: 2,
+              borderRadius: 8
+            }
+          ],
+          sqlLabel: 'WETTEST_DAYS_SQL (QUALIFY Window Filter)',
+          sql: `SELECT city, reading_date, ROUND(SUM(precipitation_mm), 1) AS total_rain_mm
+FROM read_parquet($lake_glob, hive_partitioning = true)
+GROUP BY city, reading_date
+QUALIFY ROW_NUMBER() OVER (PARTITION BY city ORDER BY SUM(precipitation_mm) DESC) = 1;`
+        }
+      };
+
+      const duckdbChart = new Chart(duckCtx, {
+        type: 'bar',
+        data: {
+          labels: ['Cebu', 'Davao', 'Manila', 'Singapore'],
+          datasets: duckModes.temp.datasets
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'top',
+              labels: { boxWidth: 12, usePointStyle: true }
+            },
+            tooltip: {
+              backgroundColor: '#0F172A',
+              borderColor: '#334155',
+              borderWidth: 1,
+              padding: 10
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              grid: { color: 'rgba(148, 163, 184, 0.1)' }
+            },
+            x: {
+              grid: { display: false }
+            }
+          }
+        }
+      });
+
+      document.querySelectorAll('.duck-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          const metric = tab.dataset.duckMetric;
+          const ds = duckModes[metric];
+          document.querySelectorAll('.duck-tab').forEach(t => {
+            t.classList.remove('active', 'bg-violet-500/20', 'text-violet-300');
+            t.classList.add('text-slate-400');
+          });
+          tab.classList.add('active', 'bg-violet-500/20', 'text-violet-300');
+          tab.classList.remove('text-slate-400');
+
+          duckdbChart.data.datasets = ds.datasets;
+          duckdbChart.update();
+          document.getElementById('duck-sql-label').textContent = ds.sqlLabel;
+          document.getElementById('duck-sql-preview').textContent = ds.sql;
+        });
+      });
+
+      // -------------------------------------------------------------------
+      // 6. WEEKLY CURRICULUM CONCEPTS (WEEKS 9-12)
+      // -------------------------------------------------------------------
+      const concepts = [
+        // Week 9
+        { week: 9, badge: 'Week 9 • Docker', color: 'cyan', title: 'Image vs. Container', summary: 'An image is a frozen recipe + ingredients (like an installer). A container is a running copy of it (one image → many containers).', detail: 'Images are immutable read-only templates built from a Dockerfile. Running `docker run` instantiates a writable container layer on top of that image.' },
+        { week: 9, badge: 'Week 9 • Docker', color: 'cyan', title: 'Multi-Stage Builds with uv', summary: 'Build in a "fat" stage with uv, then copy only /opt/venv into a slim runtime image.', detail: 'Using `FROM python:3.12-slim AS builder` and copying `/opt/venv` into `runtime` keeps uv and build caches out of the final ~300 MB production image.' },
+        { week: 9, badge: 'Week 9 • Docker', color: 'cyan', title: 'Layers & Build Cache Order', summary: 'Put rarely changing files (pyproject.toml, uv.lock) before frequently edited Python code.', detail: 'Docker caches each instruction layer. Copying dependency manifests before `COPY weather_pipeline` ensures code edits rebuild in seconds instead of reinstalling packages.' },
+        { week: 9, badge: 'Week 9 • Docker', color: 'cyan', title: '.dockerignore Security', summary: 'Excludes .env secrets, .venv, __pycache__, data/, and tests/ from the build context.', detail: 'Prevents sensitive credentials in `.env` from ever being baked into image layers and speeds up context transfer to the Docker daemon.' },
+        { week: 9, badge: 'Week 9 • Docker', color: 'cyan', title: 'Non-Root User (UID 1000)', summary: 'Create and switch to `USER app` so container processes never run with root privileges.', detail: 'Defense-in-depth security best practice: if an attacker exploits the application, they lack container root permissions.' },
+        // Week 10
+        { week: 10, badge: 'Week 10 • Compose', color: 'emerald', title: 'Service Names as Hostnames', summary: 'Inside Docker Compose, containers reach each other via `postgres:5432` and `minio:9000`, never `localhost`.', detail: 'Inside a container, `localhost` refers to the container itself. Compose provides built-in DNS resolving service names to internal container IPs.' },
+        { week: 10, badge: 'Week 10 • Compose', color: 'emerald', title: 'Healthchecks & service_healthy', summary: 'Prevents startup race conditions by waiting until Postgres and MinIO are truly ready.', detail: '`depends_on: condition: service_healthy` uses `pg_isready` and MinIO `/minio/health/live` so the pipeline never crashes with "connection refused".' },
+        { week: 10, badge: 'Week 10 • Compose', color: 'emerald', title: 'Named Volumes (pgdata & miniodata)', summary: 'Persistent storage managed by Docker that survives `docker compose down` container removal.', detail: 'Separates compute lifecycle from state. Data persists across container rebuilds unless explicitly wiped with `docker compose down -v`.' },
+        { week: 10, badge: 'Week 10 • Compose', color: 'emerald', title: 'Job Profiles (profiles: ["jobs"])', summary: 'Keeps batch jobs from starting during `docker compose up -d`; run on demand with `docker compose run --rm`.', detail: 'Long-running daemons (`postgres`, `minio`) stay up continuously while finite ETL tasks run cleanly and exit with status 0 or 1.' },
+        { week: 10, badge: 'Week 10 • Compose', color: 'emerald', title: 'Pinned Community MinIO Image', summary: 'Uses `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` after official `minio/minio:latest` free pulls ended in 2025.', detail: 'Always pin exact image digests or release tags in Compose so upstream registry changes never break reproducible builds.' },
+        // Week 11
+        { week: 11, badge: 'Week 11 • Storage', color: 'amber', title: 'Object Storage & S3 Compatibility', summary: 'Flat key-value bucket store (`s3://weather-lake/...`) using Amazon’s universal S3 API.', detail: 'Because MinIO, AWS S3, Cloudflare R2, and GCS speak the S3 API, migrating from local MinIO to AWS S3 requires only changing `S3_ENDPOINT` and `S3_USE_SSL`.' },
+        { week: 11, badge: 'Week 11 • Storage', color: 'amber', title: 'Medallion Architecture (Bronze / Silver / Gold)', summary: 'Bronze stores untouched raw API JSON; Silver stores schema-validated Parquet; Gold (Phase 4 dbt) builds marts.', detail: 'Keeping raw Bronze JSON lets you re-process historical data months later without re-querying rate-limited external APIs.' },
+        { week: 11, badge: 'Week 11 • Storage', color: 'amber', title: 'Explicit PyArrow LAKE_SCHEMA', summary: 'A strict column type contract (`pa.schema`) preventing type inference clashes across days.', detail: 'Without an explicit schema, a day with all `None` precipitation values gets inferred as `null` type, breaking downstream Parquet readers.' },
+        { week: 11, badge: 'Week 11 • Storage', color: 'amber', title: 'Hive-Style Partitioning (key=value/)', summary: 'Encodes `reading_date=YYYY-MM-DD/city=Manila/` in folder paths so query engines skip irrelevant folders.', detail: 'Partition columns are stored in directory names rather than duplicated inside every row, enabling fast partition pruning.' },
+        { week: 11, badge: 'Week 11 • Storage', color: 'amber', title: 'Idempotent Partition Overwrite', summary: '`existing_data_behavior="delete_matching"` replaces a partition atomically on re-runs without duplicates.', detail: 'Re-running backfills for the same date overwrites only matching partitions, guaranteeing deterministic row counts.' },
+        { week: 11, badge: 'Week 11 • Storage', color: 'amber', title: 'Avoiding the Small-Files Problem', summary: 'Partition only by high-selectivity filter columns (`reading_date`, `city`) rather than high-cardinality IDs.', detail: 'Thousands of tiny KB files slow down object storage listing; target tens to hundreds of MB per file in large production lakes.' },
+        // Week 12
+        { week: 12, badge: 'Week 12 • DuckDB', color: 'violet', title: 'DuckDB: In-Process OLAP Engine', summary: '"SQLite for analytics"—runs inside your Python process with zero external server and vectorized execution.', detail: 'Ideal for scanning columnar Parquet files rapidly, local ad-hoc exploration, CI testing, and medium-scale lakehouse pipelines.' },
+        { week: 12, badge: 'Week 12 • DuckDB', color: 'violet', title: 'httpfs Extension & CREATE SECRET', summary: 'Enables DuckDB to authenticate with S3/MinIO (`URL_STYLE \'path\'`) and stream Parquet over HTTP.', detail: 'Pre-installed in the Dockerfile (`INSTALL httpfs`) so offline container runs never fail trying to download extensions at runtime.' },
+        { week: 12, badge: 'Week 12 • DuckDB', color: 'violet', title: 'QUALIFY & GROUP BY ALL', summary: 'Ergonomic DuckDB SQL extensions that filter window functions directly (`QUALIFY ROW_NUMBER()... = 1`).', detail: 'Eliminates verbose CTEs/subqueries when finding top-N records per group (like each city’s single wettest day).' },
+        { week: 12, badge: 'Week 12 • DuckDB', color: 'violet', title: 'Open Table Formats (Iceberg & Delta)', summary: 'Metadata layers on top of Parquet adding ACID transactions, schema evolution, and time travel.', detail: 'Conceptual bridge to enterprise lakehouses (Snowflake, Databricks, BigQuery) where Iceberg and Delta Lake manage large multi-writer tables.' }
+      ];
+
+      const conceptsGrid = document.getElementById('concepts-grid');
+      const colorMap = {
+        cyan: { pill: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30', border: 'hover:border-cyan-400/50' },
+        emerald: { pill: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', border: 'hover:border-emerald-400/50' },
+        amber: { pill: 'bg-amber-500/15 text-amber-300 border-amber-500/30', border: 'hover:border-amber-400/50' },
+        violet: { pill: 'bg-violet-500/15 text-violet-300 border-violet-500/30', border: 'hover:border-violet-400/50' }
+      };
+
+      function renderConcepts(filterWeek = 'all') {
+        const filtered = filterWeek === 'all' ? concepts : concepts.filter(c => String(c.week) === String(filterWeek));
+        conceptsGrid.innerHTML = filtered.map((c, idx) => {
+          const style = colorMap[c.color];
+          return `
+            <div class="concept-card command-card rounded-2xl p-5 cursor-pointer select-none ${style.border}" data-idx="${idx}">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${style.pill}">${c.badge}</span>
+                <svg class="chevron w-4 h-4 text-slate-400 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+              <h3 class="text-base sm:text-lg font-bold text-white mb-2">${c.title}</h3>
+              <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">${c.summary}</p>
+              <div class="concept-detail hidden mt-3 pt-3 border-t border-slate-800 text-xs text-slate-400 leading-relaxed">
+                <span class="text-cyan-300 font-semibold block mb-1">Engineering Deep-Dive:</span>
+                ${c.detail}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        document.querySelectorAll('.concept-card').forEach(card => {
+          card.addEventListener('click', () => {
+            const detail = card.querySelector('.concept-detail');
+            const chevron = card.querySelector('.chevron');
+            detail.classList.toggle('hidden');
+            chevron.classList.toggle('rotate-180');
+          });
+        });
+      }
+
+      renderConcepts('all');
+
+      document.querySelectorAll('.week-filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.week-filter-btn').forEach(b => {
+            b.classList.remove('active', 'bg-cyan-500/20', 'text-cyan-300', 'border-cyan-500/40');
+            b.classList.add('bg-slate-900', 'text-slate-300', 'border-slate-700');
+          });
+          btn.classList.add('active', 'bg-cyan-500/20', 'text-cyan-300', 'border-cyan-500/40');
+          btn.classList.remove('bg-slate-900', 'text-slate-300', 'border-slate-700');
+          renderConcepts(btn.dataset.week);
+        });
+      });
+
+      // -------------------------------------------------------------------
+      // 7. 15-STEP BUILD ROADMAP ACCORDION
+      // -------------------------------------------------------------------
+      const roadmapWeeks = [
+        {
+          week: 'Week 9: Docker Fundamentals (Steps 1–3)',
+          accent: 'text-cyan-400',
+          badgeBg: 'bg-cyan-500/15 border-cyan-500/30 text-cyan-300',
+          openByDefault: true,
+          steps: [
+            { num: 'Step 1', title: 'Clean Up Phase 2 Containers & Add pyarrow + duckdb', cmd: 'docker stop weather-postgres pg-practice && uv add pyarrow duckdb', note: 'Configure [[tool.mypy.overrides]] for pyarrow.* and verify both library versions import cleanly.' },
+            { num: 'Step 2', title: 'Write Multi-Stage Dockerfile with uv & Non-Root User', cmd: 'FROM python:3.12-slim AS builder ... COPY --from=builder /opt/venv /opt/venv', note: 'Pre-installs DuckDB httpfs extension at build time and sets ENTRYPOINT to weather_pipeline.pipeline.' },
+            { num: 'Step 3', title: 'Create .dockerignore & Build Image', cmd: 'docker build -t weather-pipeline:latest .', note: 'Excludes .env secrets, .venv, data/, logs/, and tests/. Rebuilding after code edits takes seconds via cached dependency layers.' }
+          ]
+        },
+        {
+          week: 'Week 10: Docker Compose Platform (Steps 4–6)',
+          accent: 'text-emerald-400',
+          badgeBg: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300',
+          openByDefault: false,
+          steps: [
+            { num: 'Step 4', title: 'Author docker-compose.yml (Postgres + MinIO + Pipeline)', cmd: 'name: weather-platform # services: postgres, minio, pipeline', note: 'Configures healthchecks, named volumes (pgdata, miniodata), internal DNS overrides, and profiles: ["jobs"].' },
+            { num: 'Step 5', title: 'Update .env and .env.example with S3 Credentials', cmd: 'S3_ENDPOINT=localhost:9000 | S3_ACCESS_KEY=weather-admin | S3_BUCKET=weather-lake', note: 'MinIO enforces an 8+ character secret key. Host .env uses localhost while Compose overrides with service names.' },
+            { num: 'Step 6', title: 'Start Stack & Explore MinIO Console', cmd: 'docker compose up -d && docker compose ps', note: 'Verify both postgres and minio report (healthy), then log into http://localhost:9001 to inspect the Object Browser.' }
+          ]
+        },
+        {
+          week: 'Week 11: Object Storage & Parquet Data Lake (Steps 7–10)',
+          accent: 'text-amber-400',
+          badgeBg: 'bg-amber-500/15 border-amber-500/30 text-amber-300',
+          openByDefault: false,
+          steps: [
+            { num: 'Step 7', title: 'Add Pydantic S3 Settings to settings.py', cmd: 's3_endpoint, s3_access_key, s3_secret_key: SecretStr, s3_bucket, s3_use_ssl', note: 'SecretStr masks credentials in logs and fails fast if S3_SECRET_KEY is missing.' },
+            { num: 'Step 8', title: 'Implement lake.py (Bronze JSON & Silver Hive Parquet)', cmd: 'write_raw_json() & write_curated_parquet(..., existing_data_behavior="delete_matching")', note: 'Enforces explicit PyArrow LAKE_SCHEMA contract and partitions Silver data by reading_date and city.' },
+            { num: 'Step 9', title: 'Refactor extract_day with Dependency Injection', cmd: 'def extract_day(target_date: date, save_raw: SaveRawFn = save_raw_json)', note: 'Allows extract_day to write raw JSON either to local disk (Phase 1) or MinIO S3 (Phase 3) without duplicating logic.' },
+            { num: 'Step 10', title: 'Build Modular CLI in pipeline.py', cmd: 'python -m weather_pipeline.pipeline [ingest | load-postgres | run]', note: 'Decouples API ingestion from warehouse loading so Airflow (Phase 5) can retry individual stages via exit codes.' }
+          ]
+        },
+        {
+          week: 'Week 12: DuckDB Analytics, CI Tests & Polish (Steps 11–15)',
+          accent: 'text-violet-400',
+          badgeBg: 'bg-violet-500/15 border-violet-500/30 text-violet-300',
+          openByDefault: false,
+          steps: [
+            { num: 'Step 11', title: 'Run End-to-End Backfills Inside Docker', cmd: 'docker compose run --rm pipeline run --start 2026-11-04 --end 2026-11-10', note: 'Verifies 120 rows/day (5 cities × 24 hours) in both MinIO Parquet partitions and PostgreSQL fact_weather_readings.' },
+            { num: 'Step 12', title: 'Query Parquet Straight from S3 with lake_query.py', cmd: 'uv run python -m weather_pipeline.lake_query', note: 'Uses DuckDB httpfs, CREATE SECRET, read_parquet(..., hive_partitioning=true), and QUALIFY window filters.' },
+            { num: 'Step 13', title: 'Write 7 Fast Lake Unit Tests Using LocalFileSystem', cmd: 'uv run pytest -v # 29 passed', note: 'Passes tmp_path with pyarrow.fs.LocalFileSystem so all lake & DuckDB tests run in CI without MinIO.' },
+            { num: 'Step 14', title: 'Practice Docker Disk Hygiene', cmd: 'docker system df && docker image prune && docker builder prune', note: 'Reclaims dangling image layers safely while preserving persistent volumes.' },
+            { num: 'Step 15', title: 'Document Architecture in README.md & Push', cmd: 'git status && git commit -m "feat: dockerized pipeline, MinIO data lake..."', note: 'Double-check that .env is ignored and never committed to version control.' }
+          ]
+        }
+      ];
+
+      const roadmapContainer = document.getElementById('roadmap-accordion');
+      roadmapContainer.innerHTML = roadmapWeeks.map((group, gIdx) => `
+        <div class="command-card rounded-2xl overflow-hidden">
+          <button type="button" class="roadmap-toggle w-full px-6 py-4 flex items-center justify-between text-left bg-slate-900/60 hover:bg-slate-900 transition-colors" aria-expanded="${group.openByDefault}">
+            <div class="flex items-center gap-3">
+              <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold border ${group.badgeBg}">Week ${gIdx + 9}</span>
+              <span class="text-base sm:text-lg font-bold text-white">${group.week}</span>
+            </div>
+            <svg class="roadmap-chevron w-5 h-5 text-slate-400 transition-transform duration-200 ${group.openByDefault ? 'rotate-180' : ''}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+          <div class="roadmap-body ${group.openByDefault ? '' : 'hidden'} p-5 sm:p-6 border-t border-slate-800/80 space-y-4">
+            ${group.steps.map(s => `
+              <div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800/90 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-mono font-bold ${group.accent}">${s.num}</span>
+                    <h4 class="text-sm sm:text-base font-bold text-white">${s.title}</h4>
+                  </div>
+                  <p class="text-xs text-slate-400">${s.note}</p>
+                </div>
+                <code class="px-3 py-2 rounded-lg bg-[#070B14] border border-slate-800 text-xs font-mono text-cyan-200 shrink-0 overflow-x-auto max-w-full">${s.cmd}</code>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.roadmap-toggle').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const body = btn.nextElementSibling;
+          const chevron = btn.querySelector('.roadmap-chevron');
+          const isOpen = !body.classList.contains('hidden');
+          body.classList.toggle('hidden');
+          chevron.classList.toggle('rotate-180');
+          btn.setAttribute('aria-expanded', String(!isOpen));
+        });
+      });
+
+      // -------------------------------------------------------------------
+      // 8. PRODUCTION CODE VAULT
+      // -------------------------------------------------------------------
+      const codeFiles = {
+        dockerfile: {
+          filepath: 'Dockerfile (Multi-stage build with python:3.12-slim, uv & non-root app)',
+          badge: 'Week 9 • Step 2',
+          code: `# Stage 1: install dependencies with uv
+FROM python:3.12-slim AS builder
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+ENV UV_COMPILE_BYTECODE=1 \\
+    UV_LINK_MODE=copy \\
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+
+WORKDIR /app
+
+# Copy ONLY dependency manifests first so this layer stays cached across code edits
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+# Stage 2: lean runtime image
+FROM python:3.12-slim AS runtime
+RUN useradd --create-home --uid 1000 app
+COPY --from=builder /opt/venv /opt/venv
+
+ENV PATH="/opt/venv/bin:$PATH" \\
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+COPY weather_pipeline ./weather_pipeline
+COPY sql ./sql
+RUN chown -R app:app /app
+
+USER app
+
+# Pre-install DuckDB's S3 extension at build time so runs work offline
+RUN python -c "import duckdb; duckdb.sql('INSTALL httpfs')"
+
+ENTRYPOINT ["python", "-m", "weather_pipeline.pipeline"]
+CMD ["--help"]`
+        },
+        compose: {
+          filepath: 'docker-compose.yml (Full platform: Postgres 16 + MinIO S3 + Pipeline CLI)',
+          badge: 'Week 10 • Step 4',
+          code: `name: weather-platform
+
+services:
+  postgres:
+    image: postgres:16
+    env_file: .env
+    ports:
+      - "\${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$\${POSTGRES_USER} -d $$\${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: \${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: \${S3_SECRET_KEY}
+    ports:
+      - "\${MINIO_API_PORT:-9000}:9000"      # S3 API (for Python & DuckDB)
+      - "\${MINIO_CONSOLE_PORT:-9001}:9001"  # Web Console (for browser inspection)
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pipeline:
+    build: .
+    image: weather-pipeline:latest
+    env_file: .env
+    environment:
+      # Inside the Compose network, services find each other BY SERVICE NAME
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      S3_ENDPOINT: minio:9000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    profiles: ["jobs"]  # Run on demand via: docker compose run --rm pipeline ...
+
+volumes:
+  pgdata:
+  miniodata:`
+        },
+        lake: {
+          filepath: 'weather_pipeline/lake.py (PyArrow Schema, Bronze JSON & Silver Hive Parquet)',
+          badge: 'Week 11 • Step 8',
+          code: `"""Data lake: raw JSON + partitioned Parquet on S3-compatible object storage (MinIO)."""
+import json
+from datetime import UTC, date, datetime
+from typing import Any
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+from pyarrow import fs
+
+from weather_pipeline.config import City
+from weather_pipeline.models import WeatherReading
+from weather_pipeline.settings import Settings
+
+CURATED_PREFIX = "curated/weather_readings"
+
+# Explicit data contract: every Parquet file in the lake has identical column types
+LAKE_SCHEMA = pa.schema([
+    ("city", pa.string()),
+    ("latitude", pa.float64()),
+    ("longitude", pa.float64()),
+    ("reading_time", pa.timestamp("us", tz="UTC")),
+    ("temperature_c", pa.float64()),
+    ("humidity_pct", pa.float64()),
+    ("precipitation_mm", pa.float64()),
+    ("wind_speed_kmh", pa.float64()),
+    ("reading_date", pa.date32()),
+    ("ingested_at", pa.timestamp("us", tz="UTC")),
+])
+
+def make_s3_filesystem(settings: Settings) -> fs.S3FileSystem:
+    return fs.S3FileSystem(
+        access_key=settings.s3_access_key,
+        secret_key=settings.s3_secret_key.get_secret_value(),
+        endpoint_override=settings.s3_endpoint,
+        scheme="https" if settings.s3_use_ssl else "http",
+        allow_bucket_creation=True,
+    )
+
+def write_raw_json(
+    payload: dict[str, Any], city: City, target_date: date, *, filesystem: fs.FileSystem, bucket: str
+) -> str:
+    """Bronze layer: untouched API response."""
+    folder = f"{bucket}/raw/weather/date={target_date.isoformat()}"
+    filesystem.create_dir(folder, recursive=True)
+    path = f"{folder}/{city.name.lower()}.json"
+    with filesystem.open_output_stream(path) as stream:
+        stream.write(json.dumps(payload).encode("utf-8"))
+    return path
+
+def write_curated_parquet(table: pa.Table, *, filesystem: fs.FileSystem, bucket: str) -> None:
+    """Silver layer: validated rows, Hive-partitioned by date and city."""
+    pq.write_to_dataset(
+        table,
+        root_path=f"{bucket}/{CURATED_PREFIX}",
+        partition_cols=["reading_date", "city"],
+        filesystem=filesystem,
+        existing_data_behavior="delete_matching",  # Idempotent partition overwrite
+        basename_template="part-{i}.parquet",
+    )`
+        },
+        lake_query: {
+          filepath: 'weather_pipeline/lake_query.py (Serverless DuckDB SQL over S3 Parquet)',
+          badge: 'Week 12 • Step 12',
+          code: `"""Query the Parquet data lake with DuckDB, straight from S3/MinIO, with no DB server."""
+import duckdb
+from weather_pipeline.lake import CURATED_PREFIX
+from weather_pipeline.settings import Settings, get_settings
+
+DAILY_SUMMARY_SQL = """
+SELECT
+    reading_date,
+    city,
+    COUNT(*)                     AS readings,
+    ROUND(AVG(temperature_c), 1) AS avg_temp_c,
+    MAX(temperature_c)           AS max_temp_c,
+    ROUND(SUM(precipitation_mm), 1) AS total_rain_mm
+FROM read_parquet($lake_glob, hive_partitioning = true)
+GROUP BY reading_date, city
+ORDER BY reading_date, city
+"""
+
+WETTEST_DAYS_SQL = """
+SELECT city, reading_date, ROUND(SUM(precipitation_mm), 1) AS total_rain_mm
+FROM read_parquet($lake_glob, hive_partitioning = true)
+GROUP BY city, reading_date
+QUALIFY ROW_NUMBER() OVER (PARTITION BY city ORDER BY SUM(precipitation_mm) DESC) = 1
+ORDER BY total_rain_mm DESC
+"""
+
+def sql_literal(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+def connect(settings: Settings) -> duckdb.DuckDBPyConnection:
+    con = duckdb.connect()
+    con.execute("INSTALL httpfs; LOAD httpfs;")
+    con.execute(f"""
+        CREATE OR REPLACE SECRET lake (
+            TYPE s3,
+            KEY_ID {sql_literal(settings.s3_access_key)},
+            SECRET {sql_literal(settings.s3_secret_key.get_secret_value())},
+            ENDPOINT {sql_literal(settings.s3_endpoint)},
+            URL_STYLE 'path',
+            USE_SSL {"true" if settings.s3_use_ssl else "false"}
+        )
+    """)
+    return con`
+        },
+        pipeline: {
+          filepath: 'weather_pipeline/pipeline.py (Modular CLI with Sub-Commands for Airflow)',
+          badge: 'Week 11 • Step 10',
+          code: `"""Phase 3+ lake-based pipeline CLI: ingest, load-postgres, and run."""
+import argparse
+import functools
+import logging
+from datetime import date
+import psycopg
+from pyarrow import fs
+
+from weather_pipeline.config import CITIES
+from weather_pipeline.lake import (
+    ensure_bucket, make_s3_filesystem, read_curated_day,
+    readings_to_table, write_curated_parquet, write_raw_json,
+)
+from weather_pipeline.load_postgres import (
+    apply_schema, load_fact_for_date, load_raw_readings, sync_dim_location,
+)
+from weather_pipeline.main import dates_to_process, extract_day
+from weather_pipeline.settings import Settings, get_settings
+
+def ingest(dates: list[date], filesystem: fs.FileSystem, bucket: str) -> int:
+    save_raw = functools.partial(write_raw_json, filesystem=filesystem, bucket=bucket)
+    failures = 0
+    for target_date in dates:
+        readings, failed = extract_day(target_date, save_raw=save_raw)
+        if readings:
+            write_curated_parquet(
+                readings_to_table(readings, target_date),
+                filesystem=filesystem,
+                bucket=bucket,
+            )
+        failures += len(failed)
+    return failures
+
+def load_postgres(dates: list[date], filesystem: fs.FileSystem, bucket: str, settings: Settings) -> int:
+    missing = 0
+    with psycopg.connect(settings.postgres_conninfo, autocommit=True) as conn:
+        apply_schema(conn)
+        sync_dim_location(conn, CITIES)
+        for target_date in dates:
+            readings = read_curated_day(target_date, filesystem=filesystem, bucket=bucket)
+            if not readings:
+                missing += 1
+                continue
+            load_raw_readings(conn, readings)
+            load_fact_for_date(conn, target_date)
+    return missing`
+        },
+        tests: {
+          filepath: 'tests/test_lake.py (7 Fast Lake & DuckDB Unit Tests Using LocalFileSystem)',
+          badge: 'Week 12 • Step 13',
+          code: `"""Lake tests use PyArrow LocalFileSystem in a temp folder: same code path, no MinIO needed."""
+from datetime import date
+import duckdb
+from pyarrow import fs
+from weather_pipeline.lake import (
+    LAKE_SCHEMA, read_curated_day, readings_to_table, write_curated_parquet, write_raw_json,
+)
+from weather_pipeline.lake_query import DAILY_SUMMARY_SQL, run_query
+from weather_pipeline.models import WeatherResponse
+from weather_pipeline.transform import to_readings
+
+DAY = date(2026, 11, 10)
+LOCAL = fs.LocalFileSystem()
+
+def test_parquet_is_partitioned_by_date_and_city(tmp_path, manila, sample_payload):
+    readings = to_readings(manila, WeatherResponse.model_validate(sample_payload))
+    write_curated_parquet(readings_to_table(readings, DAY), filesystem=LOCAL, bucket=tmp_path.as_posix())
+    files = [p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.parquet")]
+    assert files == ["curated/weather_readings/reading_date=2026-11-10/city=Manila/part-0.parquet"]
+
+def test_rewriting_a_day_does_not_duplicate(tmp_path, manila, sample_payload):
+    bucket = tmp_path.as_posix()
+    table = readings_to_table(to_readings(manila, WeatherResponse.model_validate(sample_payload)), DAY)
+    write_curated_parquet(table, filesystem=LOCAL, bucket=bucket)
+    write_curated_parquet(table, filesystem=LOCAL, bucket=bucket)  # Idempotent overwrite
+    assert len(read_curated_day(DAY, filesystem=LOCAL, bucket=bucket)) == 3
+
+def test_duckdb_summary_reads_partitions(tmp_path, manila, sample_payload):
+    bucket = tmp_path.as_posix()
+    table = readings_to_table(to_readings(manila, WeatherResponse.model_validate(sample_payload)), DAY)
+    write_curated_parquet(table, filesystem=LOCAL, bucket=bucket)
+    rows = run_query(duckdb.connect(), DAILY_SUMMARY_SQL, f"{bucket}/curated/weather_readings/**/*.parquet")
+    assert rows[0][:3] == (DAY, "Manila", 3)`
+        }
+      };
+
+      let currentCodeKey = 'dockerfile';
+      const codeDisplayEl = document.getElementById('code-display');
+      const codeFilepathEl = document.getElementById('code-filepath');
+      const codeBadgeEl = document.getElementById('code-badge');
+
+      function loadCodeTab(key) {
+        currentCodeKey = key;
+        const item = codeFiles[key];
+        codeDisplayEl.textContent = item.code;
+        codeFilepathEl.textContent = item.filepath;
+        codeBadgeEl.textContent = item.badge;
+      }
+
+      loadCodeTab('dockerfile');
+
+      document.querySelectorAll('.code-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.code-tab').forEach(t => {
+            t.classList.remove('active', 'bg-[#0B1120]', 'text-cyan-300', 'border-t', 'border-x', 'border-slate-800');
+            t.classList.add('text-slate-400');
+          });
+          tab.classList.add('active', 'bg-[#0B1120]', 'text-cyan-300', 'border-t', 'border-x', 'border-slate-800');
+          tab.classList.remove('text-slate-400');
+          loadCodeTab(tab.dataset.file);
+        });
+      });
+
+      document.getElementById('copy-code-btn').addEventListener('click', () => {
+        copyTextToClipboard(codeFiles[currentCodeKey].code, `Copied ${currentCodeKey} code!`);
+      });
+
+      // -------------------------------------------------------------------
+      // 9. "BREAK IT ON PURPOSE" LAB (8 CHAOS EXPERIMENTS)
+      // -------------------------------------------------------------------
+      const chaosExperiments = [
+        { num: '#1', experiment: 'Change POSTGRES_HOST: postgres to localhost in Compose pipeline service', outcome: 'Error: connection refused', lesson: 'Inside a container, localhost is the container itself. Always use Compose service names.' },
+        { num: '#2', experiment: 'Remove depends_on block and run pipeline immediately after compose down', outcome: 'Fails with "database system is starting up"', lesson: 'Healthchecks + service_healthy prevent container startup race conditions.' },
+        { num: '#3', experiment: 'Move COPY weather_pipeline above RUN uv sync in Dockerfile and edit a comment', outcome: 'Every build reinstalls all dependencies (~2 mins)', lesson: 'Layer order determines build cache speed. Copy lockfiles before source code.' },
+        { num: '#4', experiment: 'Remove .env from .dockerignore, build image, and inspect container files', outcome: 'Passwords print out of the built image!', lesson: 'Never bake secrets into Docker images; inject them at runtime via env_file.' },
+        { num: '#5', experiment: 'Use "overwrite_or_ignore" + timestamp filename, then ingest the same day twice', outcome: 'DuckDB counts 48 readings per city-day instead of 24', lesson: 'Without delete_matching partition overwrite, backfills silently duplicate data.' },
+        { num: '#6', experiment: 'Build PyArrow table without LAKE_SCHEMA when all precipitation_mm are None', outcome: 'Inferred as null type; clashes with double on other days', lesson: 'Explicit schemas act as strict data contracts across every partition.' },
+        { num: '#7', experiment: 'Stop MinIO, then run docker compose run --rm pipeline load-postgres', outcome: 'Compose automatically starts MinIO first!', lesson: 'depends_on ensures required upstream service dependencies are started.' },
+        { num: '#8', experiment: 'Run DuckDB query with hive_partitioning = false', outcome: 'Binder Error: Referenced column "city" not found', lesson: 'Partition columns live in directory folder names, not inside the Parquet bytes.' }
+      ];
+
+      const chaosGrid = document.getElementById('chaos-grid');
+      chaosGrid.innerHTML = chaosExperiments.map(item => `
+        <div class="chaos-card command-card rounded-2xl p-5 flex flex-col justify-between border-t-2 border-t-rose-500/60">
+          <div>
+            <div class="flex items-center justify-between mb-2.5">
+              <span class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 font-mono text-xs font-bold">Experiment ${item.num}</span>
+              <span class="text-[11px] font-mono text-slate-500">Click to test</span>
+            </div>
+            <p class="text-sm font-semibold text-white leading-snug mb-4">${item.experiment}</p>
+          </div>
+          <div>
+            <button type="button" class="chaos-reveal-btn w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-rose-500/15 border border-slate-700 hover:border-rose-500/40 text-xs font-mono text-rose-300 transition-all">
+              Reveal Outcome &amp; Lesson
+            </button>
+            <div class="chaos-result hidden mt-3 p-3 rounded-xl bg-slate-950 border border-rose-500/30 space-y-1.5 text-xs">
+              <div class="font-mono text-rose-400 font-semibold">${item.outcome}</div>
+              <p class="text-slate-300 leading-relaxed"><strong class="text-cyan-300">Lesson:</strong> ${item.lesson}</p>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.chaos-reveal-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const resultBox = btn.nextElementSibling;
+          const isHidden = resultBox.classList.contains('hidden');
+          resultBox.classList.toggle('hidden');
+          btn.textContent = isHidden ? 'Hide Outcome' : 'Reveal Outcome & Lesson';
+        });
+      });
+
+      // -------------------------------------------------------------------
+      // 10. SOS TROUBLESHOOTING SEARCHABLE MATRIX
+      // -------------------------------------------------------------------
+      const sosItems = [
+        { problem: 'pull access denied for minio/minio', fix: 'Official free images stopped in 2025. Use pgsty/minio:RELEASE.2026-08-04T00-00-00Z (or rustfs/rustfs).' },
+        { problem: 'Bind for 0.0.0.0:5432 failed: port is already allocated', fix: 'Stop existing Postgres containers (docker stop weather-postgres pg-practice) or set POSTGRES_PORT=55432 in .env.' },
+        { problem: 'MinIO keeps restarting; logs say password is too short', fix: 'S3_SECRET_KEY must be at least 8 characters. Update .env and run docker compose up -d.' },
+        { problem: 'password authentication failed after changing .env', fix: 'Postgres reads credentials only on initial volume creation. Revert .env or run docker compose down -v (wipes data).' },
+        { problem: 'ValidationError: s3_secret_key Field required', fix: 'Ensure S3_SECRET_KEY is defined in .env and you are running commands from the project root.' },
+        { problem: 'AWS Error NETWORK_CONNECTION to localhost:9000 inside container', fix: 'Add S3_ENDPOINT: minio:9000 in the pipeline service environment override in docker-compose.yml.' },
+        { problem: 'DuckDB: IO Error: No files found that match the pattern', fix: 'Nothing ingested yet, or bucket/prefix mismatch. Verify weather-lake/curated/ in the MinIO Console.' },
+        { problem: 'DuckDB: Extension "httpfs" not found when offline', fix: 'Pre-install it in the Dockerfile via RUN python -c "import duckdb; duckdb.sql(\'INSTALL httpfs\')".' },
+        { problem: 'mypy: Skipping analyzing "pyarrow"', fix: 'Add [[tool.mypy.overrides]] module = ["pyarrow.*"] ignore_missing_imports = true in pyproject.toml.' },
+        { problem: 'Docker Desktop very slow / disk full', fix: 'Run docker system df, docker image prune, and docker builder prune. Keep repo in WSL ~/projects, not /mnt/c.' }
+      ];
+
+      const sosListEl = document.getElementById('sos-list');
+      function renderSos(query = '') {
+        const q = query.trim().toLowerCase();
+        const matches = sosItems.filter(item =>
+          item.problem.toLowerCase().includes(q) || item.fix.toLowerCase().includes(q)
+        );
+        if (!matches.length) {
+          sosListEl.innerHTML = `<div class="col-span-full p-6 text-center text-sm text-slate-400 command-card rounded-2xl">No troubleshooting entries match "${query}".</div>`;
+          return;
+        }
+        sosListEl.innerHTML = matches.map(item => `
+          <div class="command-card rounded-xl p-4 flex flex-col justify-between gap-2">
+            <div class="font-mono text-xs sm:text-sm font-semibold text-amber-300 flex items-start gap-2">
+              <span class="text-rose-400 shrink-0">&#9888;</span>
+              <span>${item.problem}</span>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-300 pl-5 leading-relaxed">${item.fix}</p>
+          </div>
+        `).join('');
+      }
+      renderSos();
+      document.getElementById('sos-search').addEventListener('input', (e) => renderSos(e.target.value));
+
+      // -------------------------------------------------------------------
+      // 11. INTERACTIVE DEFINITION OF DONE CHECKLIST (WITH LOCALSTORAGE)
+      // -------------------------------------------------------------------
+      const dodCriteria = [
+        'docker compose up -d starts healthy Postgres and MinIO; .env holds all secrets and is never committed',
+        'Image builds with a multi-stage Dockerfile, runs as non-root user app, and rebuilds in seconds after code changes',
+        'docker compose run --rm pipeline run --start ... --end ... backfills 7+ days with exit code 0',
+        'MinIO console shows both Bronze (raw/) and Silver (curated/, Hive-partitioned) layers',
+        'Re-running any day changes zero row counts in both the data lake and PostgreSQL (idempotency)',
+        'lake_query.py runs both on laptop (uv run) and inside the Docker container',
+        'Can clearly explain: image vs. container, service DNS names, healthchecks, Parquet vs. CSV, Hive partitioning, and Bronze/Silver/Gold',
+        'uv run pytest passes all 29 tests; Ruff and mypy are clean; everything pushed to Git'
+      ];
+
+      const STORAGE_KEY = 'phase3_dod_checklist_v1';
+      let checkedState = [];
+      try {
+        checkedState = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch (e) {
+        checkedState = [];
+      }
+
+      const dodContainer = document.getElementById('dod-items');
+      const progressText = document.getElementById('checklist-progress-text');
+      const progressBar = document.getElementById('checklist-progress-bar');
+
+      function updateChecklistUI() {
+        const count = checkedState.filter(Boolean).length;
+        const pct = Math.round((count / dodCriteria.length) * 100);
+        progressText.textContent = `${count} / ${dodCriteria.length} (${pct}%)`;
+        progressBar.style.width = `${pct}%`;
+
+        dodContainer.innerHTML = dodCriteria.map((text, idx) => {
+          const isChecked = Boolean(checkedState[idx]);
+          return `
+            <label class="flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+              isChecked
+                ? 'bg-emerald-500/10 border-emerald-500/40 text-slate-200'
+                : 'bg-slate-950/70 border-slate-800 hover:border-slate-700 text-slate-300'
+            }">
+              <input type="checkbox" data-dod-idx="${idx}" ${isChecked ? 'checked' : ''} class="mt-1 w-4 h-4 rounded accent-emerald-500 cursor-pointer shrink-0" />
+              <span class="text-xs sm:text-sm leading-relaxed ${isChecked ? 'line-through text-slate-400' : ''}">${text}</span>
+            </label>
+          `;
+        }).join('');
+
+        document.querySelectorAll('[data-dod-idx]').forEach(cb => {
+          cb.addEventListener('change', (e) => {
+            const index = Number(e.target.dataset.dodIdx);
+            checkedState[index] = e.target.checked;
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(checkedState));
+            } catch (err) {}
+            updateChecklistUI();
+            if (checkedState.filter(Boolean).length === dodCriteria.length) {
+              showToast('Phase 3 Complete! All 8 Definition of Done criteria verified.');
+            }
+          });
+        });
+      }
+
+      updateChecklistUI();
+
+      document.getElementById('reset-checklist-btn').addEventListener('click', () => {
+        checkedState = [];
+        try {
+          localStorage.removeItem(STORAGE_KEY);
+        } catch (err) {}
+        updateChecklistUI();
+        showToast('Checklist progress reset.');
+      });
+
+      // Copy Interview Pitch Button
+      document.getElementById('copy-pitch-btn').addEventListener('click', () => {
+        const pitch = document.getElementById('interview-pitch-text').innerText.trim();
+        copyTextToClipboard(pitch, 'Interview pitch copied to clipboard!');
+      });
+    });
+  </script>
+</body>
+</html>
