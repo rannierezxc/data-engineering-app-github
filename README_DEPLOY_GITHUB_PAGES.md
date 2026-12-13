@@ -4,15 +4,14 @@ Your `github_pages_deploy/` folder is now a **fast, 100% offline-capable Progres
 
 ### What Was Built for Speed, Offline Use & Deep Learning
 - **⚡ Instant Startup:** Pre-compiled minified CSS (`assets/styles.css`) + **lazy per-phase JSON chunks** (`data/`), so **📅 Daily** opens instantly.
-- **🐍 Dedicated Web Worker WASM:** **Python 3.13 + SQLite 3.39.0 (Pyodide v0.29.0)** runs locally from `vendor/pyodide/` inside `assets/pyodide-worker.js` when coding.
-- **🧠 Study Hub & 6 Learning Techniques:**
-  - **Spaced Repetition Weak Spots (`🧠 Weak Spots`):** Quietly flags missed, lucky-guess, or peeked items while keeping **unlimited retries**, with **1d → 3d** spaced review graduation and **⚡ Priority Corrections** for high-confidence misses.
-  - **Mastery Analytics Dashboard (`📊 Dashboard`):** Tracks overall progress `/600`, Daily streak, 1st-try accuracy, Phase/Difficulty bars, and **Weakest Topics** jump links.
-  - **Coding Scaffolding & Tracing:** Switch any coding drill between **💻 From Scratch**, **🩹 Fill Blanks**, **🧩 Reorder Lines (Parsons)**, and **🔍 Predict Output**, plus a **Mobile Coding Helper Bar** and **🌐 All Phases** global search.
-  - **Confidence Tagging & Feynman Notes:** Optional `Guess / Sure-ish / Certain` confidence pills and collapsible **📝 My Feynman Note** saved across all 600 problems.
-  - **🃏 Flashcards (Recall + Why Options Fail)** & **⚡ Interleaved 5-Min Smart Sprints**.
-  - **💾 Backup & Transfer:** Export/import `.json` files or copyable `DEHUB1:` codes (`Merge` or `Replace`) with zero backend server.
-- **📶 True Offline Mode (`sw.js` + `manifest.webmanifest`):** Caches all **51 offline assets** (App Shell + Study Hub + 600 Problems + 365-Day Schedule + Pyodide WASM + all **11 untouched HTML Reading Guides** and local libraries/fonts in `vendor/`). Wait for **`✅ Offline Ready`** next to Today's badge, and it works even in **Airplane Mode**.
+- **🐍 Dedicated Web Worker WASM + Live SQL Workbench:** **Python 3.13 + SQLite 3.39.0 (Pyodide v0.29.0)** runs locally in `assets/pyodide-worker.js` with **📊 Inspect Live Tables**, **🧪 Test Scratch Query**, **🌲 Visual `EXPLAIN QUERY PLAN`**, and **Line-by-Line Output Diff** across all 77 SQL problems.
+- **🧠 Study Hub, Visual Labs & 6 Learning Techniques:**
+  - **SM-2 Spaced Repetition (`🧠 Weak Spots` + Anki `.csv` Export):** Unlimited retries stay active while missed/guessed/peeked items schedule via SM-2 (`1d → 3d → 7d → 14d → 30d`), plus **⚡ Priority Corrections** and **⬇️ Export to Anki (.csv)**.
+  - **Mastery Analytics & 365-Day Heatmap (`📊 Dashboard`):** Overall progress `/600`, Daily & Study streaks, **❄️ Streak Freezes**, 365-day activity heatmap, Phase/Difficulty bars, and **Weakest Topics** jump links.
+  - **🗺️ Study Tracks & ⏱️ Timed Mock Exams:** 5 curated playlists (including *DE SQL 50* & *7-Day Cram*) and 20/45-min timed mock interviews with locked hints and Readiness Scorecard.
+  - **🎛️ Interactive Visual Labs & 🚨 3 AM Incidents / Architecture Builder:** Window Frame `ROWS` vs `RANGE` Explorer, JOIN Fan-Out Revenue Simulator, SCD Type 2 Time-Travel Slider, 6 multi-step PagerDuty incidents, and 3 System Design builders.
+  - **5 Coding Modes + Mobile Helper + Direct Reading Links:** **💻 From Scratch**, **🩹 Fill Blanks**, **🧩 Reorder Lines (Parsons)**, **🔍 Predict Output**, **🐛 Fix the Bug**, **🌐 All Phases** global search, **📖 Read Related Guide** pills, **☀️/🌙 Theme Toggle**, and **💾 JSON / `DEHUB1:` Backup**.
+- **📶 True Offline Mode (`sw.js` + `manifest.webmanifest`):** Caches all **53 offline assets** (App Shell + Workers + 600 Problems + 365-Day Schedule + Pyodide WASM + all **11 untouched HTML Reading Guides** and local libraries/fonts in `vendor/`). Wait for **`✅ Offline Ready`** next to Today's badge, and it works even in **Airplane Mode**.
 
 ---
 
@@ -23,7 +22,7 @@ Everything inside `github_pages_deploy/` belongs in the **root** of your GitHub 
 - `manifest.webmanifest` — PWA metadata so Android & iPhone install it full-screen
 - `sw.js` — Offline Service Worker + CORS-safe proxy for the 11 reading guides
 - `.nojekyll` — Tells GitHub Pages to serve files directly without Jekyll
-- `assets/` — Minified `styles.css`, `pyodide-worker.js`, and `study-hub.js`
+- `assets/` — Minified `styles.css`, `pyodide-worker.js`, `study-hub.js`, `workbench-pro.js`, and `labs-and-tracks.js`
 - `data/` — `meta.json`, `daily_schedule.json`, and 10 lazy `chunk_p{1..5}_{coding,concept}.json` files
 - `icons/` — App icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`)
 - `vendor/` — Local Pyodide v0.29.0 runtime (`vendor/pyodide/`) + local Tailwind, Chart.js, Lucide, Canvas Confetti, Font Awesome & fonts
@@ -69,7 +68,7 @@ GitHub's browser drag-and-drop can struggle with deeply nested folders (`vendor/
 ### Step 1: Sync the Offline Pack Once (While Connected)
 1. Open your GitHub Pages URL in **Chrome** (Android) or **Safari** (iPhone).
 2. Look at the pill next to `Today` in the **📅 Daily** header:
-   - It automatically changes from `⏳ Checking offline...` &rarr; `⬇️ Caching offline (X/51)...` &rarr; **`✅ Offline Ready`**.
+   - It automatically changes from `⏳ Checking offline...` &rarr; `⬇️ Caching offline (X/53)...` &rarr; **`✅ Offline Ready`**.
    - *(Tip: if it says `⬇️ Cache Offline`, just tap it once while connected so Pyodide WASM and all 11 reading guides finish downloading.)*
 
 ### Step 2: Install as a Full-Screen Mobile App

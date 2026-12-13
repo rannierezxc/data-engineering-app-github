@@ -1,5 +1,5 @@
 /* Offline-First Service Worker for Data Engineering Hub PWA */
-const CACHE_NAME = "de-hub-pwa-v2";
+const CACHE_NAME = "de-hub-pwa-v3";
 
 const CORE_ASSETS = [
   "./",
@@ -8,6 +8,8 @@ const CORE_ASSETS = [
   "assets/styles.css",
   "assets/pyodide-worker.js",
   "assets/study-hub.js",
+  "assets/workbench-pro.js",
+  "assets/labs-and-tracks.js",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
@@ -360,5 +362,7 @@ self.addEventListener("message", (event) => {
     })());
   } else if (data.type === "CACHE_OFFLINE_PACK") {
     event.waitUntil(cacheOfflinePack());
+  } else if (data.type === "SKIP_WAITING") {
+    self.skipWaiting();
   }
 });

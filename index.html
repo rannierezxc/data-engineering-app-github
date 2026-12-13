@@ -40,6 +40,30 @@
         --secondary-foreground: #e2e8f0;
       }
     }
+    html.theme-light {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --content: #f1f5f9;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --border: #cbd5e1;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --secondary: #e2e8f0;
+      --secondary-foreground: #0f172a;
+    }
+    html.theme-dark {
+      --background: #0b1120;
+      --card: #111827;
+      --content: #1e293b;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --border: #334155;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --secondary: #1e293b;
+      --secondary-foreground: #e2e8f0;
+    }
     html, body {
       max-width: 100%;
       overflow-x: clip;
@@ -62,30 +86,31 @@
 
   <!-- Sticky Top App Navigation Bar -->
   <nav id="appTopNav" class="sticky top-0 z-40 bg-[var(--card)]/95 backdrop-blur border-b border-[var(--border)] shadow-sm">
-    <div class="max-w-6xl mx-auto px-3 sm:px-4 md:px-6 py-2 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-1 sm:gap-1.5 min-w-0">
-        <span class="font-bold text-xs sm:text-base text-[var(--foreground)] truncate sm:hidden">🧭 DE</span>
+    <div class="max-w-6xl mx-auto px-2.5 sm:px-4 md:px-6 py-2 flex items-center justify-between gap-1.5">
+      <div class="flex items-center gap-1 min-w-0 shrink-0">
+        <span class="font-bold text-sm text-[var(--foreground)] sm:hidden">🧭</span>
         <span class="font-bold text-sm sm:text-base text-[var(--foreground)] truncate hidden sm:inline">🧭 Data Engineering Hub</span>
+        <button id="themeToggleBtn" type="button" class="w-7 h-7 rounded-md border border-[var(--border)] bg-[var(--secondary)] text-xs flex items-center justify-center cursor-pointer hover:opacity-90" title="Switch Theme" aria-label="Switch Theme">☀️</button>
       </div>
       <div class="flex items-center gap-1 sm:gap-2 shrink-0">
         <button
           id="navDailyBtn"
           type="button"
-          class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer"
+          class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-1.5 sm:px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer"
         >
           📅 Daily
         </button>
         <button
           id="navPracticeBtn"
           type="button"
-          class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+          class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-1.5 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
         >
           🏋️ Practice
         </button>
         <button
           id="navStudyBtn"
           type="button"
-          class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+          class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-1.5 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
         >
           🧠 Study<span id="navWeakBadge" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold"></span>
         </button>
@@ -95,7 +120,7 @@
             type="button"
             aria-expanded="false"
             aria-haspopup="true"
-            class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+            class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-1.5 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
           >
             📚 <span class="hidden sm:inline">Reading (11)</span><span class="sm:hidden">Read</span> ▾
           </button>
@@ -314,6 +339,7 @@
             <p class="text-xs text-[var(--muted-foreground)]">
               Understand why the answer works in production, why near-miss alternatives fail, and how it plays out on real incidents.
             </p>
+            <div id="dailyGuideLinks" class="hidden flex items-center gap-1.5 flex-wrap pt-2"></div>
           </div>
 
           <div class="p-3.5 rounded-lg bg-[var(--card)] border border-emerald-500/40 space-y-1.5">
@@ -505,7 +531,24 @@
         <div id="hintsContainer" class="space-y-2 hidden"></div>
       </div>
 
-      <!-- Coding Mode Switcher (Scratch / Fill Blanks / Reorder Lines / Predict Output) -->
+      <!-- Live SQL Workbench Bar (SQL Problems Only) -->
+      <div id="sqlWorkbenchBar" class="hidden flex items-center gap-2 flex-wrap p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] mr-1">🔬 SQL Workbench:</span>
+        <button id="sqlInspectSchemaBtn" type="button" class="text-xs font-semibold px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer">
+          📊 Inspect Live Tables
+        </button>
+        <button id="sqlScratchRunBtn" type="button" class="text-xs font-semibold px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer">
+          🧪 Test Scratch Query
+        </button>
+        <button id="sqlExplainBtn" type="button" class="text-xs font-semibold px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:border-[var(--primary)] cursor-pointer">
+          🌲 Explain Query Plan
+        </button>
+      </div>
+      <div id="sqlSchemaPanel" class="hidden p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2"></div>
+      <div id="sqlScratchOutputPanel" class="hidden p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2"></div>
+      <div id="sqlExplainPanel" class="hidden p-3.5 rounded-xl bg-[var(--card)] border border-[var(--border)] space-y-2"></div>
+
+      <!-- Coding Mode Switcher (Scratch / Fill Blanks / Reorder Lines / Predict Output / Debug) -->
       <div id="codingModeBar" class="hidden flex items-center gap-1.5 flex-wrap"></div>
 
       <!-- Coding-Only Blank Code Editor -->
@@ -531,10 +574,11 @@
         ></textarea>
       </div>
 
-      <!-- Coding Scaffolding & Tracing Panels -->
+      <!-- Coding Scaffolding, Tracing & Debug Panels -->
       <div id="practiceBlanksPanel" class="hidden space-y-3"></div>
       <div id="practiceParsonsPanel" class="hidden space-y-3"></div>
       <div id="practiceTracePanel" class="hidden space-y-3"></div>
+      <div id="practiceDebugPanel" class="hidden space-y-3"></div>
 
       <!-- Concept-Only Answer Section (MCQ or Identification) -->
       <div id="conceptAnswerSection" class="hidden space-y-3">
@@ -614,6 +658,7 @@
             <pre id="compareExpectedBox" class="text-xs font-mono p-3 rounded-lg bg-[var(--card)] border border-[var(--border)] whitespace-pre-wrap break-words min-h-[72px]"></pre>
           </div>
         </div>
+        <div id="verificationDiffBox" class="hidden"></div>
       </div>
 
       <!-- Concept Verification Feedback Panel -->
@@ -631,6 +676,7 @@
             <p class="text-xs text-[var(--muted-foreground)]">
               Study each line below, or load the solution into the editor to experiment with it.
             </p>
+            <div id="practiceCodingGuideLinks" class="hidden flex items-center gap-1.5 flex-wrap pt-2"></div>
           </div>
           <button
             id="loadSolutionBtn"
@@ -672,6 +718,7 @@
           <p class="text-xs text-[var(--muted-foreground)]">
             Understand why the answer works in production, why near-miss alternatives fail, and how it plays out on real incidents.
           </p>
+          <div id="practiceConceptGuideLinks" class="hidden flex items-center gap-1.5 flex-wrap pt-2"></div>
         </div>
 
         <div class="p-3.5 rounded-lg bg-[var(--card)] border border-emerald-500/40 space-y-1.5">
@@ -867,6 +914,7 @@
             <pre id="resultModalExpected" class="max-h-44 overflow-auto text-xs font-mono p-2.5 rounded-lg bg-[var(--content)] border border-[var(--border)] whitespace-pre-wrap break-words"></pre>
           </div>
         </div>
+        <div id="resultModalDiffBox" class="hidden"></div>
       </div>
       <div class="px-4 sm:px-5 py-3 border-t border-[var(--border)] bg-[var(--content)] flex items-center justify-end gap-2.5">
         <button
@@ -887,7 +935,16 @@
     </div>
   </div>
 
+  <!-- PWA Update Available Toast -->
+  <div id="pwaUpdateToast" class="hidden fixed bottom-4 right-4 z-50 max-w-xs rounded-xl border border-emerald-500/50 bg-[var(--card)] shadow-2xl p-3 flex items-center gap-2.5">
+    <span class="text-xs font-semibold text-[var(--foreground)]">✨ New app version ready offline!</span>
+    <button id="pwaUpdateRefreshBtn" type="button" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-600 text-white cursor-pointer">Refresh</button>
+    <button id="pwaUpdateDismissBtn" type="button" class="text-xs px-1.5 py-1 text-[var(--muted-foreground)] cursor-pointer">✕</button>
+  </div>
+
   <script src="assets/study-hub.js"></script>
+  <script src="assets/workbench-pro.js"></script>
+  <script src="assets/labs-and-tracks.js"></script>
   <script>
     const PHASE_META = [
       { num: 1, short: "Phase 1", label: "Python & Ingestion" },
@@ -1812,6 +1869,9 @@
       if (window.StudyHub) {
         window.StudyHub.onPracticeProblemRendered(s);
       }
+      if (window.WorkbenchPro) {
+        window.WorkbenchPro.syncSqlWorkbench(s);
+      }
 
       updatePrevNextButtons();
     }
@@ -2045,12 +2105,20 @@
         resultModalDetailSectionEl.classList.add("hidden");
       }
 
+      const modalDiffEl = document.getElementById("resultModalDiffBox");
       if (showCompare) {
         resultModalActualEl.textContent = actualText;
         resultModalExpectedEl.textContent = expectedText;
         resultModalCompareSectionEl.classList.remove("hidden");
+        if (window.WorkbenchPro && modalDiffEl) {
+          window.WorkbenchPro.renderOutputDiff(modalDiffEl, actualText, expectedText);
+        }
       } else {
         resultModalCompareSectionEl.classList.add("hidden");
+        if (modalDiffEl) {
+          modalDiffEl.classList.add("hidden");
+          modalDiffEl.innerHTML = "";
+        }
       }
 
       const nextTarget = canAdvance === null ? getAdjacentAvailableProblem(1) : null;
@@ -2157,6 +2225,8 @@
 
       panel.classList.remove("hidden");
       expectedBox.textContent = s.expectedOutput;
+      const verDiffEl = document.getElementById("verificationDiffBox");
+      if (verDiffEl) { verDiffEl.classList.add("hidden"); verDiffEl.innerHTML = ""; }
 
       if (!res.ok) {
         const trackErr = window.StudyHub
@@ -2170,6 +2240,9 @@
             : res.error;
         } else {
           actualBox.textContent = `(Offline token check: code did not pass token verification — connect once to sync the local Python/SQLite WASM runtime for live execution.)\n\n${res.error}`;
+        }
+        if (window.WorkbenchPro && verDiffEl) {
+          window.WorkbenchPro.renderOutputDiff(verDiffEl, actualBox.textContent, s.expectedOutput);
         }
         openResultModal({
           status: "incorrect",
@@ -2227,6 +2300,9 @@
           : { noteSuffix: "" };
         banner.className = "text-sm font-bold px-3.5 py-2.5 rounded-lg border border-amber-500/40 text-amber-500 bg-[var(--card)]";
         banner.textContent = "⚠️ Your code ran cleanly, but Your Output does not exactly match Expected Output yet. Compare the two boxes below!";
+        if (window.WorkbenchPro && verDiffEl) {
+          window.WorkbenchPro.renderOutputDiff(verDiffEl, actualBox.textContent, s.expectedOutput);
+        }
         openResultModal({
           status: "warning",
           title: "⚠️ Output Does Not Match Yet",
@@ -2290,6 +2366,9 @@
         document.getElementById("conceptExplanationBox").innerHTML = s.concept_explanation || "";
         document.getElementById("conceptExampleBox").innerHTML = s.real_life_example || "";
         document.getElementById("conceptTakeawayBox").textContent = s.takeaway || "";
+        if (window.WorkbenchPro) {
+          window.WorkbenchPro.renderRelatedGuideLinks("practiceConceptGuideLinks", s);
+        }
 
         expPanel.classList.remove("hidden");
         expPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -2323,6 +2402,9 @@
         stepContainer.appendChild(card);
       });
       takeawayBox.textContent = s.takeaway;
+      if (window.WorkbenchPro) {
+        window.WorkbenchPro.renderRelatedGuideLinks("practiceCodingGuideLinks", s);
+      }
 
       expPanel.classList.remove("hidden");
       expPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -3003,6 +3085,9 @@
       document.getElementById("dailyExplanationBox").innerHTML = prob.concept_explanation || "";
       document.getElementById("dailyExampleBox").innerHTML = prob.real_life_example || "";
       document.getElementById("dailyTakeawayBox").textContent = prob.takeaway || "";
+      if (window.WorkbenchPro) {
+        window.WorkbenchPro.renderRelatedGuideLinks("dailyGuideLinks", prob);
+      }
 
       expPanel.classList.remove("hidden");
       expPanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -3161,8 +3246,8 @@
     }
 
     function updateNavStyles() {
-      const activeCls = "min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer";
-      const idleCls = "min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer";
+      const activeCls = "min-h-[36px] text-[11px] sm:text-sm font-semibold px-1.5 sm:px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer";
+      const idleCls = "min-h-[36px] text-[11px] sm:text-sm font-semibold px-1.5 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer";
       navDailyBtnEl.className = appMode === "daily" ? activeCls : idleCls;
       navPracticeBtnEl.className = appMode === "practice" ? activeCls : idleCls;
       navStudyBtnEl.className = appMode === "study" ? activeCls : idleCls;
@@ -3388,7 +3473,19 @@
       });
 
       try {
-        await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+        const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && navigator.serviceWorker.controller && window.WorkbenchPro) {
+              window.WorkbenchPro.showUpdateToast(() => {
+                if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+                window.location.reload();
+              });
+            }
+          });
+        });
         await navigator.serviceWorker.ready;
         await sendSwMessage({ type: "GET_OFFLINE_STATUS" });
         setTimeout(() => {
@@ -3417,6 +3514,13 @@
       normalizeConceptText,
       checkConceptAnswer,
       runCodingVerification: async (prob, code) => runSituationCode(prob, code),
+      runWorkbenchAction: async (type, data) => {
+        await ensurePyodideReady();
+        const res = await postPyWorker({ type, ...data });
+        return res.payload;
+      },
+      getReadingGuides: () => READING_GUIDES,
+      setAppMode,
       ensureProblemLoaded,
       ensurePyodideReady,
       formatLocalDateKey,
@@ -3498,6 +3602,9 @@
           setAppMode("daily");
         }
 
+        if (window.WorkbenchPro) {
+          window.WorkbenchPro.init();
+        }
         if (window.StudyHub) {
           window.StudyHub.init();
         }

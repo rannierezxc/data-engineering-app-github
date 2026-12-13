@@ -16,7 +16,13 @@
     records: {},
     notes: {},
     flashcards: { totalReviewed: 0, lastSessionDate: null },
-    sprints: { completed: 0, totalCorrect: 0, totalQuestions: 0 }
+    sprints: { completed: 0, totalCorrect: 0, totalQuestions: 0 },
+    activityByDate: {},
+    streakFreezes: 1,
+    usedFreezeDates: [],
+    mocks: { completed: 0, history: [] },
+    incidentsCompleted: {},
+    architecturesCompleted: {}
   };
 
   function loadLearningStore() {
@@ -37,6 +43,14 @@
                 totalQuestions: Number(parsed.sprints.totalQuestions) || 0
               }
             : { completed: 0, totalCorrect: 0, totalQuestions: 0 };
+          store.activityByDate = parsed.activityByDate && typeof parsed.activityByDate === "object" ? parsed.activityByDate : {};
+          store.streakFreezes = typeof parsed.streakFreezes === "number" ? parsed.streakFreezes : 1;
+          store.usedFreezeDates = Array.isArray(parsed.usedFreezeDates) ? parsed.usedFreezeDates : [];
+          store.mocks = parsed.mocks && typeof parsed.mocks === "object"
+            ? { completed: Number(parsed.mocks.completed) || 0, history: Array.isArray(parsed.mocks.history) ? parsed.mocks.history : [] }
+            : { completed: 0, history: [] };
+          store.incidentsCompleted = parsed.incidentsCompleted && typeof parsed.incidentsCompleted === "object" ? parsed.incidentsCompleted : {};
+          store.architecturesCompleted = parsed.architecturesCompleted && typeof parsed.architecturesCompleted === "object" ? parsed.architecturesCompleted : {};
         }
       }
     } catch (_) {}
@@ -79,14 +93,58 @@
         priorityCorrection: false,
         inWeakSpots: false,
         reviewStreak: 0,
+        reps: 0,
+        easeFactor: 2.5,
         intervalDays: 0,
         nextReviewDate: null,
         lastSeenAt: null,
         lastMissedAt: null,
         lastConfidence: null
       };
+    } else {
+      if (typeof store.records[k].easeFactor !== "number") store.records[k].easeFactor = 2.5;
+      if (typeof store.records[k].reps !== "number") store.records[k].reps = store.records[k].reviewStreak || 0;
     }
     return store.records[k];
+  }
+
+  function recordActivity(amount = 1) {
+    const today = todayStr();
+    const prev = store.activityByDate[today] || 0;
+    store.activityByDate[today] = prev + amount;
+    // Earn 1 freeze every time a 3-day continuous activity milestone is reached (cap 3)
+    const streak = computeActiveStudyStreak(today);
+    if (prev === 0 && streak > 0 && streak % 3 === 0 && (store.streakFreezes || 0) < 3) {
+      store.streakFreezes = (store.streakFreezes || 0) + 1;
+    }
+    saveLearningStore();
+  }
+
+  function computeActiveStudyStreak(today = todayStr()) {
+    const frozen = new Set(store.usedFreezeDates || []);
+    const isActive = (k) => (store.activityByDate[k] || 0) > 0 || frozen.has(k);
+    let cursor = isActive(today) ? today : addDaysStr(today, -1);
+    let streak = 0;
+    while (streak < 400 && isActive(cursor)) {
+      streak += 1;
+      cursor = addDaysStr(cursor, -1);
+    }
+    return streak;
+  }
+
+  function applySm2Success(rec, quality = 4) {
+    const q = Math.max(3, Math.min(5, quality));
+    const oldEf = typeof rec.easeFactor === "number" ? rec.easeFactor : 2.5;
+    const newEf = Math.max(1.3, Number((oldEf + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))).toFixed(2)));
+    rec.easeFactor = newEf;
+    rec.reps = (rec.reps || 0) + 1;
+    const ladder = [1, 3, 7, 14, 30];
+    if (rec.reps <= ladder.length) {
+      rec.intervalDays = ladder[rec.reps - 1];
+    } else {
+      rec.intervalDays = Math.min(90, Math.round((rec.intervalDays || 30) * newEf));
+    }
+    return rec.intervalDays;
   }
 
   function getWeakSpotItems(filter = "all") {
@@ -132,6 +190,7 @@
     const wasFresh = rec.attempts === 0 && rec.peekCount === 0 && !rec.inWeakSpots;
     rec.attempts += 1;
     rec.lastSeenAt = today;
+    store.activityByDate[today] = (store.activityByDate[today] || 0) + 1;
     if (confidence) rec.lastConfidence = confidence;
 
     let noteSuffix = "";
@@ -140,6 +199,8 @@
       rec.wrongCount += 1;
       rec.inWeakSpots = true;
       rec.reviewStreak = 0;
+      rec.reps = 0;
+      rec.easeFactor = Math.max(1.3, Number(((rec.easeFactor || 2.5) - 0.2).toFixed(2)));
       rec.intervalDays = 0;
       rec.nextReviewDate = today;
       rec.lastMissedAt = today;
@@ -147,7 +208,7 @@
         rec.priorityCorrection = true;
         noteSuffix = "⚡ High-Confidence Miss (Priority Correction): Correcting a confident misconception builds the strongest memory — added to top of Weak Spots.";
       } else {
-        noteSuffix = "🧠 Added to Weak Spots for spaced review (unlimited retries stay active).";
+        noteSuffix = "🧠 Added to Weak Spots for SM-2 spaced review (unlimited retries stay active).";
       }
       saveLearningStore();
       return { noteSuffix, rec };
@@ -158,9 +219,10 @@
       rec.luckyGuessCount += 1;
       rec.inWeakSpots = true;
       rec.reviewStreak = 0;
+      rec.reps = 0;
       rec.intervalDays = 1;
       rec.nextReviewDate = addDaysStr(today, 1);
-      noteSuffix = "😕 Tagged as Guess — saved to Weak Spots to verify tomorrow (1d).";
+      noteSuffix = "😕 Tagged as Guess — saved to Weak Spots to verify tomorrow (SM-2: 1d).";
       saveLearningStore();
       return { noteSuffix, rec };
     }
@@ -172,29 +234,26 @@
     if (source === "weak_review" || source === "flashcard_easy") {
       if (rec.inWeakSpots) {
         rec.reviewStreak += 1;
+        const iv = applySm2Success(rec, source === "flashcard_easy" ? 5 : 4);
         if (rec.reviewStreak >= 2) {
           rec.inWeakSpots = false;
           rec.priorityCorrection = false;
-          rec.intervalDays = 0;
-          rec.nextReviewDate = null;
-          noteSuffix = "🎓 Graduated from Weak Spots (2/2 spaced reviews passed)!";
+          rec.nextReviewDate = addDaysStr(today, iv);
+          noteSuffix = `🎓 Graduated from Weak Spots! SM-2 scheduled long-term reinforcement in ${iv}d (Ease ${rec.easeFactor}).`;
         } else {
-          rec.intervalDays = 3;
-          rec.nextReviewDate = addDaysStr(today, 3);
-          noteSuffix = "✅ Review 1/2 passed! Scheduled again in 3 days to lock it in.";
+          rec.nextReviewDate = addDaysStr(today, iv);
+          noteSuffix = `✅ Review 1/2 passed! SM-2 interval: ${iv}d (Ease ${rec.easeFactor}).`;
         }
       }
     } else if (rec.inWeakSpots && rec.lastMissedAt !== today && (!rec.nextReviewDate || rec.nextReviewDate <= today)) {
-      // Solved later on a subsequent day -> count as 1 clean review step
       rec.reviewStreak += 1;
+      const iv = applySm2Success(rec, 4);
       if (rec.reviewStreak >= 2) {
         rec.inWeakSpots = false;
         rec.priorityCorrection = false;
-        rec.intervalDays = 0;
-        rec.nextReviewDate = null;
+        rec.nextReviewDate = addDaysStr(today, iv);
       } else {
-        rec.intervalDays = 3;
-        rec.nextReviewDate = addDaysStr(today, 3);
+        rec.nextReviewDate = addDaysStr(today, iv);
       }
     }
 
@@ -540,6 +599,7 @@
     blanksPanelId,
     parsonsPanelId,
     tracePanelId,
+    debugPanelId = null,
     runVerifyBtnId,
     hideExpectedCardOnTrace = true,
     source = "practice",
@@ -550,6 +610,7 @@
     const blanksPanel = document.getElementById(blanksPanelId);
     const parsonsPanel = document.getElementById(parsonsPanelId);
     const tracePanel = document.getElementById(tracePanelId);
+    const debugPanel = debugPanelId ? document.getElementById(debugPanelId) : null;
     const runVerifyBtn = runVerifyBtnId ? document.getElementById(runVerifyBtnId) : null;
     if (!modeBar || !editorSec || !blanksPanel || !parsonsPanel || !tracePanel) return;
 
@@ -559,6 +620,9 @@
       { key: "parsons", label: "🧩 Reorder Lines" },
       { key: "trace", label: "🔍 Predict Output" }
     ];
+    if (debugPanel && window.WorkbenchPro) {
+      modes.push({ key: "debug", label: "🐛 Fix the Bug" });
+    }
 
     const renderModeButtons = () => {
       modeBar.innerHTML = "";
@@ -985,6 +1049,7 @@
       blanksPanel.classList.toggle("hidden", currentCodingMode !== "blanks");
       parsonsPanel.classList.toggle("hidden", currentCodingMode !== "parsons");
       tracePanel.classList.toggle("hidden", currentCodingMode !== "trace");
+      if (debugPanel) debugPanel.classList.toggle("hidden", currentCodingMode !== "debug");
 
       if (hideExpectedCardOnTrace) {
         setExpectedOutputCardHidden(currentCodingMode === "trace");
@@ -996,6 +1061,9 @@
       if (currentCodingMode === "blanks") renderBlanks();
       if (currentCodingMode === "parsons") renderParsons();
       if (currentCodingMode === "trace") renderTrace();
+      if (currentCodingMode === "debug" && debugPanel && window.WorkbenchPro) {
+        window.WorkbenchPro.renderDebugPanel(prob, debugPanel, { source, onSolved });
+      }
     };
 
     applyMode();
@@ -1019,14 +1087,19 @@
   let sprintTimerId = null;
 
   function renderStudyHub(requestedTab = null) {
-    if (requestedTab && ["dashboard", "weak", "flashcards", "sprint", "notes"].includes(requestedTab)) {
+    const validTabs = ["dashboard", "tracks", "weak", "flashcards", "labs", "incidents", "sprint", "mock", "notes"];
+    if (requestedTab && validTabs.includes(requestedTab)) {
       activeStudyTab = requestedTab;
     }
     const subTabs = [
       { key: "dashboard", label: "📊 Dashboard" },
+      { key: "tracks", label: "🗺️ Study Tracks" },
       { key: "weak", label: `🧠 Weak Spots (${getWeakSpotItems("all").length})` },
       { key: "flashcards", label: "🃏 Flashcards" },
+      { key: "labs", label: "🎛️ Visual Labs" },
+      { key: "incidents", label: "🚨 Incidents & Design" },
       { key: "sprint", label: "⚡ 5-Min Sprint" },
+      { key: "mock", label: "⏱️ Mock Exam" },
       { key: "notes", label: `📝 My Notes (${Object.keys(store.notes).length})` }
     ];
     const bar = document.getElementById("studySubTabs");
@@ -1037,7 +1110,7 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.dataset.studyTab = st.key;
-        btn.className = `text-xs font-semibold px-3 py-1.5 rounded-lg border transition cursor-pointer ${
+        btn.className = `text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition cursor-pointer ${
           active
             ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
             : "border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:opacity-90"
@@ -1057,9 +1130,13 @@
     const panel = document.getElementById("studyTabPanel");
     if (!panel) return;
     if (activeStudyTab === "dashboard") renderDashboardTab(panel);
+    else if (activeStudyTab === "tracks" && window.LabsAndTracks) window.LabsAndTracks.renderTracksTab(panel);
     else if (activeStudyTab === "weak") renderWeakSpotsTab(panel);
     else if (activeStudyTab === "flashcards") renderFlashcardsTab(panel);
+    else if (activeStudyTab === "labs" && window.LabsAndTracks) window.LabsAndTracks.renderVisualLabsTab(panel);
+    else if (activeStudyTab === "incidents" && window.LabsAndTracks) window.LabsAndTracks.renderIncidentsTab(panel);
     else if (activeStudyTab === "sprint") renderSprintTab(panel);
+    else if (activeStudyTab === "mock" && window.LabsAndTracks) window.LabsAndTracks.renderMockExamTab(panel);
     else if (activeStudyTab === "notes") renderNotesTab(panel);
   }
 
@@ -1146,10 +1223,74 @@
     });
     const extraStats = document.createElement("div");
     extraStats.className = "pt-2 border-t border-[var(--border)] text-xs text-[var(--muted-foreground)] flex flex-wrap gap-3";
-    extraStats.textContent = `Flashcards Reviewed: ${store.flashcards.totalReviewed} • 5-Min Sprints Completed: ${store.sprints.completed}`;
+    extraStats.textContent = `Flashcards Reviewed: ${store.flashcards.totalReviewed} • Sprints: ${store.sprints.completed} • Mocks: ${store.mocks?.completed || 0} • Incidents: ${Object.keys(store.incidentsCompleted || {}).length}`;
     diffCard.appendChild(extraStats);
     midGrid.appendChild(diffCard);
     panel.appendChild(midGrid);
+
+    // 365-Day Activity Heatmap & Streak Freeze
+    const activeStudyStreak = computeActiveStudyStreak(today);
+    const yesterday = addDaysStr(today, -1);
+    const frozenSet = new Set(store.usedFreezeDates || []);
+    const canFreezeYesterday = (store.streakFreezes || 0) > 0
+      && (store.activityByDate[yesterday] || 0) === 0
+      && !frozenSet.has(yesterday)
+      && (store.activityByDate[addDaysStr(today, -2)] || 0) > 0;
+
+    const heatCard = document.createElement("div");
+    heatCard.className = "bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3";
+    const heatHead = document.createElement("div");
+    heatHead.className = "flex items-center justify-between gap-2 flex-wrap";
+    heatHead.innerHTML = `<div><h3 class="text-sm font-bold text-[var(--foreground)]">📅 365-Day Activity Heatmap</h3>`
+      + `<p class="text-[11px] text-[var(--muted-foreground)]">Active Study Streak: <strong>🔥 ${activeStudyStreak}d</strong> • ❄️ Streak Freezes Available: <strong>${store.streakFreezes || 0}</strong> (earn 1 every 3 active days)</p></div>`;
+
+    if (canFreezeYesterday) {
+      const freezeBtn = document.createElement("button");
+      freezeBtn.type = "button";
+      freezeBtn.className = "text-xs font-semibold px-2.5 py-1 rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-400 cursor-pointer";
+      freezeBtn.textContent = "❄️ Apply Freeze to Yesterday";
+      freezeBtn.addEventListener("click", () => {
+        if ((store.streakFreezes || 0) <= 0) return;
+        store.streakFreezes -= 1;
+        store.usedFreezeDates = [...(store.usedFreezeDates || []), yesterday];
+        saveLearningStore();
+        renderDashboardTab(panel);
+      });
+      heatHead.appendChild(freezeBtn);
+    }
+    heatCard.appendChild(heatHead);
+
+    const heatScroll = document.createElement("div");
+    heatScroll.className = "overflow-x-auto pb-1";
+    const heatGrid = document.createElement("div");
+    heatGrid.className = "inline-grid grid-flow-col grid-rows-7 gap-1 min-w-max";
+    // Build 364 days ending today (52 weeks x 7 days)
+    const startHeatKey = addDaysStr(today, -363);
+    for (let i = 0; i < 364; i++) {
+      const dk = addDaysStr(startHeatKey, i);
+      const cnt = store.activityByDate[dk] || 0;
+      const isFrozen = frozenSet.has(dk);
+      let cellCls = "bg-[var(--content)] border border-[var(--border)]/50";
+      if (isFrozen) cellCls = "bg-sky-500/70 border border-sky-400";
+      else if (cnt >= 8) cellCls = "bg-emerald-500";
+      else if (cnt >= 4) cellCls = "bg-emerald-500/75";
+      else if (cnt >= 1) cellCls = "bg-emerald-500/40";
+      const cell = document.createElement("div");
+      cell.className = `w-2.5 h-2.5 rounded-[2px] ${cellCls}`;
+      cell.title = isFrozen ? `${dk}: ❄️ Streak Freeze` : `${dk}: ${cnt} action(s)`;
+      heatGrid.appendChild(cell);
+    }
+    heatScroll.appendChild(heatGrid);
+    heatCard.appendChild(heatScroll);
+    const legend = document.createElement("div");
+    legend.className = "flex items-center justify-end gap-1.5 text-[10px] text-[var(--muted-foreground)]";
+    legend.innerHTML = `<span>Less</span><span class="w-2.5 h-2.5 rounded-[2px] bg-[var(--content)] border border-[var(--border)]/50 inline-block"></span>`
+      + `<span class="w-2.5 h-2.5 rounded-[2px] bg-emerald-500/40 inline-block"></span>`
+      + `<span class="w-2.5 h-2.5 rounded-[2px] bg-emerald-500/75 inline-block"></span>`
+      + `<span class="w-2.5 h-2.5 rounded-[2px] bg-emerald-500 inline-block"></span>`
+      + `<span class="ml-2">❄️ Freeze</span><span class="w-2.5 h-2.5 rounded-[2px] bg-sky-500/70 inline-block"></span>`;
+    heatCard.appendChild(legend);
+    panel.appendChild(heatCard);
 
     // Weakest Topics Leaderboard
     const topicMap = new Map();
@@ -1222,9 +1363,19 @@
 
     const topCard = document.createElement("div");
     topCard.className = "bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3";
-    topCard.innerHTML = `<div class="flex items-center justify-between gap-2 flex-wrap">`
-      + `<div><h3 class="text-sm sm:text-base font-bold text-[var(--foreground)]">🧠 Weak Spots &amp; Spaced Repetition</h3>`
-      + `<p class="text-xs text-[var(--muted-foreground)]">Unlimited retries stay active. Missed, guessed, or peeked items graduate after 2 spaced reviews (1d → 3d).</p></div></div>`;
+    const headFlex = document.createElement("div");
+    headFlex.className = "flex items-center justify-between gap-2 flex-wrap";
+    headFlex.innerHTML = `<div><h3 class="text-sm sm:text-base font-bold text-[var(--foreground)]">🧠 Weak Spots &amp; SM-2 Spaced Repetition</h3>`
+      + `<p class="text-xs text-[var(--muted-foreground)]">Unlimited retries stay active. Missed, guessed, or peeked items follow SM-2 scheduling (1d → 3d → 7d → 14d → 30d).</p></div>`;
+
+    const ankiBtn = document.createElement("button");
+    ankiBtn.type = "button";
+    ankiBtn.id = "exportAnkiCsvBtn";
+    ankiBtn.className = "text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer";
+    ankiBtn.textContent = "⬇️ Export to Anki (.csv)";
+    ankiBtn.addEventListener("click", () => exportWeakSpotsAnkiCsv(hub));
+    headFlex.appendChild(ankiBtn);
+    topCard.appendChild(headFlex);
 
     const filterRow = document.createElement("div");
     filterRow.className = "flex items-center gap-2 flex-wrap";
@@ -1289,7 +1440,7 @@
       if (r.luckyGuessCount > 0) tags.push(`Guess ${r.luckyGuessCount}x`);
       if (r.peekCount > 0) tags.push(`Peeked ${r.peekCount}x`);
       tags.push(item.isDue ? "Due Now" : `Next: ${r.nextReviewDate}`);
-      tags.push(`Streak ${r.reviewStreak}/2`);
+      tags.push(`SM-2 ${r.intervalDays || 0}d • Ease ${(r.easeFactor || 2.5).toFixed(1)} • Streak ${r.reviewStreak}/2`);
 
       const left = document.createElement("div");
       left.className = "min-w-0";
@@ -1321,6 +1472,33 @@
       listBox.appendChild(row);
     });
     panel.appendChild(listBox);
+  }
+
+  async function exportWeakSpotsAnkiCsv(hub) {
+    const items = getWeakSpotItems("all");
+    if (!items.length) return;
+    const csvCell = (val) => `"${String(val || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().replace(/"/g, '""')}"`;
+    const rows = ["Front,Back,Tags"];
+    for (const item of items) {
+      const prob = await hub.ensureProblemLoaded(item.meta.id);
+      if (!prob) continue;
+      const front = `[#${prob.id} • ${prob.phase}] ${prob.title} — ${prob.prompt}`;
+      let ans = prob.answer || prob.solution || "";
+      if (prob.mode === "mcq") {
+        const right = (prob.choices || []).find((c) => c.key === prob.correct_choice);
+        ans = right ? `${right.key}. ${right.text}` : prob.correct_choice;
+      }
+      const back = `Answer: ${ans}${prob.takeaway ? " | Takeaway: " + prob.takeaway : ""}`;
+      const tags = `de_hub phase_${prob.phase_num} ${prob.difficulty.toLowerCase()} ${(prob.topic || "").replace(/[^a-zA-Z0-9]+/g, "_").toLowerCase()}`;
+      rows.push([csvCell(front), csvCell(back), csvCell(tags)].join(","));
+    }
+    const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `de-hub-weak-spots-anki-${todayStr()}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function renderWeakReviewRunner(container, entry, parentPanel) {
@@ -2280,10 +2458,18 @@
               priorityCorrection: Boolean(oldR.priorityCorrection || r.priorityCorrection),
               inWeakSpots: Boolean(oldR.inWeakSpots || r.inWeakSpots),
               reviewStreak: Math.max(oldR.reviewStreak || 0, r.reviewStreak || 0),
+              reps: Math.max(oldR.reps || 0, r.reps || 0),
+              easeFactor: oldR.easeFactor || r.easeFactor || 2.5,
+              intervalDays: Math.max(oldR.intervalDays || 0, r.intervalDays || 0),
               nextReviewDate: oldR.nextReviewDate || r.nextReviewDate || null
             };
           }
         }
+        const mergedActivity = { ...(cur.activityByDate || {}) };
+        for (const [dk, cnt] of Object.entries(inc.activityByDate || {})) {
+          mergedActivity[dk] = Math.max(mergedActivity[dk] || 0, cnt || 0);
+        }
+        const mergedFreezes = Array.from(new Set([...(cur.usedFreezeDates || []), ...(inc.usedFreezeDates || [])]));
         const mergedLearn = {
           records: mergedRecs,
           notes: { ...(cur.notes || {}), ...(inc.notes || {}) },
@@ -2295,7 +2481,16 @@
             completed: Math.max(cur.sprints?.completed || 0, inc.sprints?.completed || 0),
             totalCorrect: Math.max(cur.sprints?.totalCorrect || 0, inc.sprints?.totalCorrect || 0),
             totalQuestions: Math.max(cur.sprints?.totalQuestions || 0, inc.sprints?.totalQuestions || 0)
-          }
+          },
+          activityByDate: mergedActivity,
+          streakFreezes: Math.max(cur.streakFreezes ?? 1, inc.streakFreezes ?? 1),
+          usedFreezeDates: mergedFreezes,
+          mocks: {
+            completed: Math.max(cur.mocks?.completed || 0, inc.mocks?.completed || 0),
+            history: [...(cur.mocks?.history || []), ...(inc.mocks?.history || [])].slice(-25)
+          },
+          incidentsCompleted: { ...(cur.incidentsCompleted || {}), ...(inc.incidentsCompleted || {}) },
+          architecturesCompleted: { ...(cur.architecturesCompleted || {}), ...(inc.architecturesCompleted || {}) }
         };
         localStorage.setItem(LEARNING_KEY, JSON.stringify(mergedLearn));
       }
@@ -2421,6 +2616,7 @@
     const blanksPanel = document.getElementById("practiceBlanksPanel");
     const parsonsPanel = document.getElementById("practiceParsonsPanel");
     const tracePanel = document.getElementById("practiceTracePanel");
+    const debugPanel = document.getElementById("practiceDebugPanel");
 
     if (!isCoding) {
       currentCodingMode = "scratch";
@@ -2429,6 +2625,7 @@
       if (blanksPanel) blanksPanel.classList.add("hidden");
       if (parsonsPanel) parsonsPanel.classList.add("hidden");
       if (tracePanel) tracePanel.classList.add("hidden");
+      if (debugPanel) debugPanel.classList.add("hidden");
       return;
     }
 
@@ -2448,6 +2645,7 @@
       blanksPanelId: "practiceBlanksPanel",
       parsonsPanelId: "practiceParsonsPanel",
       tracePanelId: "practiceTracePanel",
+      debugPanelId: "practiceDebugPanel",
       runVerifyBtnId: "runVerifyBtn",
       hideExpectedCardOnTrace: true,
       source: "practice",
@@ -2470,13 +2668,19 @@
     init,
     recordAttempt,
     recordPeek,
+    recordActivity,
     getConfidence,
+    getStore: () => store,
+    saveLearningStore,
     onDailyQuestionRendered,
     onPracticeProblemRendered,
     renderStudyHub,
     openBackupModal,
     getWeakSpotItems,
+    markMastered,
+    renderMobileHelperBar,
     buildParsonsBlocks,
-    buildBlanksSpec
+    buildBlanksSpec,
+    escapeHtml
   };
 })();
