@@ -1,5 +1,5 @@
 /* Offline-First Service Worker for Data Engineering Hub PWA */
-const CACHE_NAME = "de-hub-pwa-v1";
+const CACHE_NAME = "de-hub-pwa-v2";
 
 const CORE_ASSETS = [
   "./",
@@ -7,6 +7,7 @@ const CORE_ASSETS = [
   "manifest.webmanifest",
   "assets/styles.css",
   "assets/pyodide-worker.js",
+  "assets/study-hub.js",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",

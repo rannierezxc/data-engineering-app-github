@@ -63,24 +63,31 @@
   <!-- Sticky Top App Navigation Bar -->
   <nav id="appTopNav" class="sticky top-0 z-40 bg-[var(--card)]/95 backdrop-blur border-b border-[var(--border)] shadow-sm">
     <div class="max-w-6xl mx-auto px-3 sm:px-4 md:px-6 py-2 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-1.5 min-w-0">
-        <span class="font-bold text-sm sm:text-base text-[var(--foreground)] truncate sm:hidden">🧭 DE Hub</span>
+      <div class="flex items-center gap-1 sm:gap-1.5 min-w-0">
+        <span class="font-bold text-xs sm:text-base text-[var(--foreground)] truncate sm:hidden">🧭 DE</span>
         <span class="font-bold text-sm sm:text-base text-[var(--foreground)] truncate hidden sm:inline">🧭 Data Engineering Hub</span>
       </div>
-      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div class="flex items-center gap-1 sm:gap-2 shrink-0">
         <button
           id="navDailyBtn"
           type="button"
-          class="min-h-[36px] text-xs sm:text-sm font-semibold px-2.5 sm:px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer"
+          class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer"
         >
           📅 Daily
         </button>
         <button
           id="navPracticeBtn"
           type="button"
-          class="min-h-[36px] text-xs sm:text-sm font-semibold px-2.5 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+          class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
         >
           🏋️ Practice
+        </button>
+        <button
+          id="navStudyBtn"
+          type="button"
+          class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+        >
+          🧠 Study<span id="navWeakBadge" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold"></span>
         </button>
         <div id="readingMenuWrapper" class="relative">
           <button
@@ -88,9 +95,9 @@
             type="button"
             aria-expanded="false"
             aria-haspopup="true"
-            class="min-h-[36px] text-xs sm:text-sm font-semibold px-2.5 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+            class="min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
           >
-            📚 Reading<span class="hidden sm:inline"> (11)</span> ▾
+            📚 <span class="hidden sm:inline">Reading (11)</span><span class="sm:hidden">Read</span> ▾
           </button>
           <div
             id="readingDropdown"
@@ -140,6 +147,9 @@
           <div class="flex items-center gap-1.5">
             <button id="dailyTodayBtn" type="button" class="min-h-[38px] text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
               Today
+            </button>
+            <button id="dailyBackupBtn" type="button" class="min-h-[38px] text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer" title="Export or Import your progress & notes">
+              💾 Backup
             </button>
             <button id="dailyResetBtn" type="button" class="min-h-[38px] text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">
               Reset Daily
@@ -254,6 +264,8 @@
           </div>
         </div>
 
+        <div id="dailyConfidenceBar" class="flex items-center gap-1.5 flex-wrap"></div>
+
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 pt-1">
           <button
             id="dailyCheckBtn"
@@ -269,6 +281,25 @@
           >
             🏁 Finish Problem &amp; View Concept Explanation + Real-Life Example
           </button>
+        </div>
+
+        <div id="dailyNoteWrap" class="space-y-2">
+          <button id="dailyNoteToggle" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">
+            📝 My Feynman Note (Own Words)
+          </button>
+          <div id="dailyNotePanel" class="hidden p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-[var(--muted-foreground)]">Explain this concept in 1–2 sentences in your own words:</span>
+              <span id="dailyNoteStatus" class="text-[11px] text-[var(--muted-foreground)]"></span>
+            </div>
+            <textarea id="dailyNoteInput" rows="2" placeholder="Write your 1-sentence takeaway here..." class="w-full text-base sm:text-xs p-2.5 rounded-lg bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"></textarea>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button id="dailyNoteCompareBtn" type="button" class="text-xs px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] cursor-pointer">
+                Compare with Golden Takeaway
+              </button>
+            </div>
+            <div id="dailyNoteTakeaway" class="hidden text-xs p-2.5 rounded-lg bg-[var(--card)] border border-emerald-500/40 text-[var(--foreground)]"></div>
+          </div>
         </div>
 
         <div id="dailyFeedbackPanel" class="hidden border border-[var(--border)] rounded-xl p-4 bg-[var(--content)]">
@@ -348,6 +379,9 @@
           <div id="progressCounter" class="text-base font-bold text-[var(--foreground)]">0 / 600</div>
           <div id="progressBreakdown" class="text-[11px] text-[var(--muted-foreground)]">Coding: 0/150 • Concepts: 0/450</div>
         </div>
+        <button id="practiceBackupBtn" type="button" class="min-h-[40px] text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer" title="Export or Import your progress & notes">
+          💾 Backup
+        </button>
         <button id="resetAllBtn" type="button" class="min-h-[40px] text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">
           Reset Progress
         </button>
@@ -379,12 +413,22 @@
         <div id="phaseTabs" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
 
         <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
-          <input
-            id="topicSearchInput"
-            type="search"
-            placeholder="Filter by topic or title (e.g. Recursive CTE, Window, CDC)..."
-            class="w-full sm:w-96 text-base sm:text-xs px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
-          />
+          <div class="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+            <input
+              id="topicSearchInput"
+              type="search"
+              placeholder="Filter by topic or title (e.g. Recursive CTE, Window, CDC)..."
+              class="w-full sm:w-80 text-base sm:text-xs px-3 py-2 sm:py-1.5 rounded-lg bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"
+            />
+            <button
+              id="globalSearchToggleBtn"
+              type="button"
+              class="min-h-[34px] text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer"
+              title="Search across all 600 problems in Phases 1–5"
+            >
+              🌐 All Phases: OFF
+            </button>
+          </div>
           <span id="visibleCountNote" class="text-xs text-[var(--muted-foreground)]"></span>
         </div>
 
@@ -461,6 +505,9 @@
         <div id="hintsContainer" class="space-y-2 hidden"></div>
       </div>
 
+      <!-- Coding Mode Switcher (Scratch / Fill Blanks / Reorder Lines / Predict Output) -->
+      <div id="codingModeBar" class="hidden flex items-center gap-1.5 flex-wrap"></div>
+
       <!-- Coding-Only Blank Code Editor -->
       <div id="codeEditorSection" class="space-y-2">
         <div class="flex items-center justify-between flex-wrap gap-2">
@@ -471,6 +518,7 @@
             Tip: Press <kbd class="px-1.5 py-0.5 border border-[var(--border)] rounded text-xs">Tab</kbd> for 4 spaces • <kbd class="px-1.5 py-0.5 border border-[var(--border)] rounded text-xs">Ctrl+Enter</kbd> to Run
           </span>
         </div>
+        <div id="mobileCodeToolbar" class="flex items-center gap-1.5 overflow-x-auto pb-1"></div>
         <textarea
           id="codeEditor"
           rows="11"
@@ -482,6 +530,11 @@
           class="w-full font-mono text-base sm:text-sm p-3.5 sm:p-4 rounded-lg bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] leading-relaxed resize-y"
         ></textarea>
       </div>
+
+      <!-- Coding Scaffolding & Tracing Panels -->
+      <div id="practiceBlanksPanel" class="hidden space-y-3"></div>
+      <div id="practiceParsonsPanel" class="hidden space-y-3"></div>
+      <div id="practiceTracePanel" class="hidden space-y-3"></div>
 
       <!-- Concept-Only Answer Section (MCQ or Identification) -->
       <div id="conceptAnswerSection" class="hidden space-y-3">
@@ -504,6 +557,8 @@
         </div>
       </div>
 
+      <div id="practiceConfidenceBar" class="flex items-center gap-1.5 flex-wrap"></div>
+
       <!-- Primary Action Buttons -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 pt-1">
         <button
@@ -521,6 +576,25 @@
         >
           🏁 Finish Problem &amp; View Full Step-by-Step Explanation
         </button>
+      </div>
+
+      <div id="practiceNoteWrap" class="space-y-2">
+        <button id="practiceNoteToggle" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">
+          📝 My Feynman Note (Own Words)
+        </button>
+        <div id="practiceNotePanel" class="hidden p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-[var(--muted-foreground)]">Explain this concept or solution pattern in 1–2 sentences in your own words:</span>
+            <span id="practiceNoteStatus" class="text-[11px] text-[var(--muted-foreground)]"></span>
+          </div>
+          <textarea id="practiceNoteInput" rows="2" placeholder="Write your 1-sentence takeaway here..." class="w-full text-base sm:text-xs p-2.5 rounded-lg bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]"></textarea>
+          <div class="flex items-center gap-2 flex-wrap">
+            <button id="practiceNoteCompareBtn" type="button" class="text-xs px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] cursor-pointer">
+              Compare with Golden Takeaway
+            </button>
+          </div>
+          <div id="practiceNoteTakeaway" class="hidden text-xs p-2.5 rounded-lg bg-[var(--card)] border border-emerald-500/40 text-[var(--foreground)]"></div>
+        </div>
       </div>
 
       <!-- Coding Verification Output Comparison Box -->
@@ -692,6 +766,74 @@
     ></iframe>
   </div>
 
+  <!-- Study Hub View (Dashboard, Weak Spots, Flashcards, 5-Min Sprint, Notes) -->
+  <div id="studyView" class="hidden p-3 sm:p-4 md:p-6">
+    <div class="max-w-5xl mx-auto space-y-4 sm:space-y-5 min-w-0">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 shadow-sm space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 class="text-lg sm:text-xl font-bold text-[var(--foreground)]">🧠 Study Hub &amp; Active Recall</h1>
+            <p class="text-xs sm:text-sm text-[var(--muted-foreground)] mt-0.5">
+              Spaced repetition, mastery analytics, rapid flashcards, interleaved sprints, personal notes &amp; portable backups.
+            </p>
+          </div>
+          <button id="studyBackupBtn" type="button" class="self-start sm:self-auto min-h-[38px] text-xs font-semibold px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer">
+            💾 Backup / Transfer Progress
+          </button>
+        </div>
+        <div id="studySubTabs" class="flex items-center gap-1.5 flex-wrap pt-1 border-t border-[var(--border)]"></div>
+      </div>
+
+      <div id="studyTabPanel" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- Export / Import Backup Modal -->
+  <div id="backupModal" role="dialog" aria-modal="true" aria-labelledby="backupModalTitle" class="fixed inset-0 z-50 hidden flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
+    <div class="w-full max-w-xl max-h-[88vh] flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-2xl overflow-hidden">
+      <div class="px-4 sm:px-5 py-3.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
+        <div>
+          <h3 id="backupModalTitle" class="text-base sm:text-lg font-bold text-[var(--foreground)]">💾 Backup &amp; Transfer Progress</h3>
+          <p id="backupSummaryText" class="text-xs text-[var(--muted-foreground)] mt-0.5"></p>
+        </div>
+        <button id="backupModalCloseBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] cursor-pointer">
+          Close
+        </button>
+      </div>
+      <div class="px-4 sm:px-5 py-4 overflow-y-auto space-y-4">
+        <div class="p-3.5 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2.5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Export Your Data (Zero Server Needed)</div>
+          <div class="flex flex-wrap gap-2">
+            <button id="backupDownloadBtn" type="button" class="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold cursor-pointer">
+              ⬇️ Download .json File
+            </button>
+            <button id="backupCopyCodeBtn" type="button" class="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] text-xs font-semibold cursor-pointer">
+              📋 Copy Backup Code (DEHUB1:)
+            </button>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2.5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Import / Restore on Another Device</div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="text-xs font-semibold text-[var(--muted-foreground)]" for="backupImportMode">Mode:</label>
+            <select id="backupImportMode" class="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">
+              <option value="merge">Merge with current progress (Recommended)</option>
+              <option value="replace">Replace everything on this device</option>
+            </select>
+            <input id="backupFileInput" type="file" accept=".json,application/json,text/plain" class="text-xs text-[var(--muted-foreground)] max-w-full" />
+          </div>
+          <textarea id="backupCodeInput" rows="4" placeholder="Paste JSON backup or DEHUB1:... code here, or choose a .json file above..." class="w-full font-mono text-xs p-2.5 rounded-lg bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)]"></textarea>
+          <button id="backupRestoreBtn" type="button" class="min-h-[38px] px-4 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer">
+            ↺ Restore Backup Now
+          </button>
+        </div>
+
+        <div id="backupStatusMsg" class="hidden"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Result Pop-Up Modal (Shown on Check Answer / Run & Verify) -->
   <div
     id="resultModal"
@@ -745,6 +887,7 @@
     </div>
   </div>
 
+  <script src="assets/study-hub.js"></script>
   <script>
     const PHASE_META = [
       { num: 1, short: "Phase 1", label: "Python & Ingestion" },
@@ -807,6 +950,7 @@
     let activeCategory = "All";
     let activeDifficulty = "All";
     let searchQuery = "";
+    let searchAllPhases = false;
     let revealedHints = {};
     let userDrafts = {};
     let conceptAnswers = {};
@@ -1359,6 +1503,8 @@
 
         btn.addEventListener("click", () => {
           saveCurrentDraft();
+          searchAllPhases = false;
+          syncGlobalSearchBtn();
           activePhase = pm.num;
           activeCategory = "All";
           activeDifficulty = "All";
@@ -1374,6 +1520,8 @@
 
       const phaseProblems = PROBLEM_META.filter(x => x.phase_num === activePhase);
 
+      const scopeProbs = searchAllPhases ? PROBLEM_META : phaseProblems;
+
       const catContainer = document.getElementById("categoryFilters");
       catContainer.innerHTML = "";
       [
@@ -1382,8 +1530,8 @@
         { key: "concept", label: "🧠 Concepts" }
       ].forEach((cat) => {
         const count = cat.key === "All"
-          ? phaseProblems.length
-          : phaseProblems.filter(x => getCategory(x) === cat.key).length;
+          ? scopeProbs.length
+          : scopeProbs.filter(x => getCategory(x) === cat.key).length;
         const pill = document.createElement("button");
         pill.type = "button";
         const isActive = activeCategory === cat.key;
@@ -1400,7 +1548,7 @@
         catContainer.appendChild(pill);
       });
 
-      const catFiltered = phaseProblems.filter(
+      const catFiltered = scopeProbs.filter(
         x => activeCategory === "All" || getCategory(x) === activeCategory
       );
       const filterContainer = document.getElementById("difficultyFilters");
@@ -1425,9 +1573,10 @@
         filterContainer.appendChild(pill);
       });
 
-      const visible = getFilteredPhaseProblems(activePhase);
-      document.getElementById("visibleCountNote").textContent =
-        `Showing ${visible.length} of ${phaseProblems.length} problems in Phase ${activePhase}`;
+      const visible = searchAllPhases ? getAllFilteredOrderedProblems() : getFilteredPhaseProblems(activePhase);
+      document.getElementById("visibleCountNote").textContent = searchAllPhases
+        ? `Showing ${visible.length} of ${PROBLEM_META.length} problems across All Phases`
+        : `Showing ${visible.length} of ${phaseProblems.length} problems in Phase ${activePhase}`;
 
       const container = document.getElementById("situationTabs");
       container.innerHTML = "";
@@ -1457,7 +1606,8 @@
           top.className = "flex items-center justify-between w-full gap-1";
           const numSpan = document.createElement("span");
           numSpan.className = "text-xs font-bold text-[var(--foreground)]";
-          numSpan.textContent = `${typeIcon} #${s.id}${isSolved ? " ✅" : ""}`;
+          const phasePrefix = searchAllPhases ? `P${s.phase_num} • ` : "";
+          numSpan.textContent = `${typeIcon} ${phasePrefix}#${s.id}${isSolved ? " ✅" : ""}`;
           const diffSpan = document.createElement("span");
           diffSpan.className = `text-xs font-medium ${getDifficultyStyle(s.difficulty)}`;
           diffSpan.textContent = s.difficulty;
@@ -1659,6 +1809,10 @@
       document.getElementById("explanationPanel").classList.add("hidden");
       document.getElementById("conceptExplanationPanel").classList.add("hidden");
 
+      if (window.StudyHub) {
+        window.StudyHub.onPracticeProblemRendered(s);
+      }
+
       updatePrevNextButtons();
     }
 
@@ -1689,6 +1843,23 @@
     // Event Listeners
     document.getElementById("topicSearchInput").addEventListener("input", (e) => {
       searchQuery = e.target.value || "";
+      renderNavigation();
+    });
+
+    function syncGlobalSearchBtn() {
+      const btn = document.getElementById("globalSearchToggleBtn");
+      if (!btn) return;
+      if (searchAllPhases) {
+        btn.textContent = "🌐 All Phases: ON";
+        btn.className = "min-h-[34px] text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer";
+      } else {
+        btn.textContent = "🌐 All Phases: OFF";
+        btn.className = "min-h-[34px] text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer";
+      }
+    }
+    document.getElementById("globalSearchToggleBtn").addEventListener("click", () => {
+      searchAllPhases = !searchAllPhases;
+      syncGlobalSearchBtn();
       renderNavigation();
     });
 
@@ -1847,15 +2018,15 @@
       const statusStyles = {
         correct: {
           titleCls: "text-base sm:text-lg font-bold text-emerald-500",
-          remarkCls: "text-sm font-semibold px-3.5 py-2.5 rounded-lg border border-emerald-500/40 text-emerald-500 bg-[var(--content)] leading-relaxed"
+          remarkCls: "text-sm font-semibold px-3.5 py-2.5 rounded-lg border border-emerald-500/40 text-emerald-500 bg-[var(--content)] leading-relaxed whitespace-pre-line"
         },
         warning: {
           titleCls: "text-base sm:text-lg font-bold text-amber-500",
-          remarkCls: "text-sm font-semibold px-3.5 py-2.5 rounded-lg border border-amber-500/40 text-amber-500 bg-[var(--content)] leading-relaxed"
+          remarkCls: "text-sm font-semibold px-3.5 py-2.5 rounded-lg border border-amber-500/40 text-amber-500 bg-[var(--content)] leading-relaxed whitespace-pre-line"
         },
         incorrect: {
           titleCls: "text-base sm:text-lg font-bold text-rose-500",
-          remarkCls: "text-sm font-semibold px-3.5 py-2.5 rounded-lg border border-rose-500/40 text-rose-500 bg-[var(--content)] leading-relaxed"
+          remarkCls: "text-sm font-semibold px-3.5 py-2.5 rounded-lg border border-rose-500/40 text-rose-500 bg-[var(--content)] leading-relaxed whitespace-pre-line"
         }
       };
       const st = statusStyles[status] || statusStyles.incorrect;
@@ -1943,18 +2114,23 @@
         }
         const choiceKey = String(userAns || "").trim().toUpperCase();
         const mcqNote = s.mode === "mcq" && s.choice_analysis ? (s.choice_analysis[choiceKey] || "") : "";
+        const conf = window.StudyHub ? window.StudyHub.getConfidence("practice") : null;
+        const trackRes = window.StudyHub
+          ? window.StudyHub.recordAttempt({ prob: s, correct: res.correct, confidence: conf, source: "practice" })
+          : { noteSuffix: "" };
         if (res.correct) {
           solvedMap[s.id] = true;
           saveState();
           renderNavigation();
           banner.className = "text-sm font-bold px-3.5 py-2.5 rounded-lg border border-emerald-500/40 text-emerald-500 bg-[var(--card)]";
           banner.textContent = `✅ ${res.feedback}`;
+          const baseDetail = s.mode === "mcq" ? mcqNote : (s.takeaway || "");
           openResultModal({
             status: "correct",
             title: "✅ Correct Answer!",
-            remark: res.feedback,
+            remark: trackRes.noteSuffix ? `${res.feedback}\n${trackRes.noteSuffix}` : res.feedback,
             detailLabel: s.mode === "mcq" ? `Why Option ${choiceKey} Is Correct` : "💡 Key Takeaway",
-            detailText: s.mode === "mcq" ? mcqNote : (s.takeaway || "")
+            detailText: baseDetail
           });
         } else {
           banner.className = "text-sm font-bold px-3.5 py-2.5 rounded-lg border border-rose-500/40 text-rose-500 bg-[var(--card)]";
@@ -1962,7 +2138,7 @@
           openResultModal({
             status: "incorrect",
             title: "❌ Incorrect Answer",
-            remark: res.feedback,
+            remark: trackRes.noteSuffix ? `${res.feedback}\n${trackRes.noteSuffix}` : res.feedback,
             detailLabel: s.mode === "mcq" ? `Why Option ${choiceKey} Has a Flaw` : "",
             detailText: s.mode === "mcq" ? mcqNote : ""
           });
@@ -1972,6 +2148,7 @@
 
       const userCode = codeEditor.value;
       const res = await runSituationCode(s, userCode);
+      const codeConf = window.StudyHub ? window.StudyHub.getConfidence("practice") : null;
 
       const panel = document.getElementById("verificationPanel");
       const banner = document.getElementById("verificationBanner");
@@ -1982,6 +2159,9 @@
       expectedBox.textContent = s.expectedOutput;
 
       if (!res.ok) {
+        const trackErr = window.StudyHub
+          ? window.StudyHub.recordAttempt({ prob: s, correct: false, confidence: codeConf, source: "practice" })
+          : { noteSuffix: "" };
         banner.className = "text-sm font-bold px-3.5 py-2.5 rounded-lg border border-rose-500/40 text-rose-500 bg-[var(--card)]";
         banner.textContent = `❌ ${res.error}`;
         if (res.mode === "live") {
@@ -1994,7 +2174,7 @@
         openResultModal({
           status: "incorrect",
           title: "❌ Execution / Verification Error",
-          remark: res.error,
+          remark: trackErr.noteSuffix ? `${res.error}\n${trackErr.noteSuffix}` : res.error,
           showCompare: true,
           actualText: actualBox.textContent,
           expectedText: s.expectedOutput
@@ -2003,6 +2183,9 @@
       }
 
       if (res.mode === "offline") {
+        const trackOff = window.StudyHub
+          ? window.StudyHub.recordAttempt({ prob: s, correct: true, confidence: codeConf, source: "practice" })
+          : { noteSuffix: "" };
         solvedMap[s.id] = true;
         saveState();
         renderNavigation();
@@ -2012,7 +2195,7 @@
         openResultModal({
           status: "correct",
           title: "✅ Correct! (Offline Fallback)",
-          remark: banner.textContent
+          remark: trackOff.noteSuffix ? `${banner.textContent}\n${trackOff.noteSuffix}` : banner.textContent
         });
         return;
       }
@@ -2022,6 +2205,9 @@
       const cleanExpected = s.expectedOutput.trim().replace(/\r\n/g, "\n");
 
       if (cleanActual === cleanExpected) {
+        const trackWin = window.StudyHub
+          ? window.StudyHub.recordAttempt({ prob: s, correct: true, confidence: codeConf, source: "practice" })
+          : { noteSuffix: "" };
         solvedMap[s.id] = true;
         saveState();
         renderNavigation();
@@ -2030,18 +2216,21 @@
         openResultModal({
           status: "correct",
           title: "✅ Correct! Problem Solved",
-          remark: banner.textContent,
+          remark: trackWin.noteSuffix ? `${banner.textContent}\n${trackWin.noteSuffix}` : banner.textContent,
           showCompare: true,
           actualText: actualBox.textContent,
           expectedText: s.expectedOutput
         });
       } else {
+        const trackDiff = window.StudyHub
+          ? window.StudyHub.recordAttempt({ prob: s, correct: false, confidence: codeConf, source: "practice" })
+          : { noteSuffix: "" };
         banner.className = "text-sm font-bold px-3.5 py-2.5 rounded-lg border border-amber-500/40 text-amber-500 bg-[var(--card)]";
         banner.textContent = "⚠️ Your code ran cleanly, but Your Output does not exactly match Expected Output yet. Compare the two boxes below!";
         openResultModal({
           status: "warning",
           title: "⚠️ Output Does Not Match Yet",
-          remark: banner.textContent,
+          remark: trackDiff.noteSuffix ? `${banner.textContent}\n${trackDiff.noteSuffix}` : banner.textContent,
           showCompare: true,
           actualText: actualBox.textContent,
           expectedText: s.expectedOutput
@@ -2055,6 +2244,10 @@
       if (!meta) return;
       const s = await ensureProblemLoaded(meta.id);
       if (!s) return;
+
+      if (window.StudyHub && !solvedMap[s.id]) {
+        window.StudyHub.recordPeek(s, false);
+      }
 
       if (getCategory(s) === "concept") {
         const expPanel = document.getElementById("conceptExplanationPanel");
@@ -2200,16 +2393,20 @@
     }
 
     let dailyState = { solvedByDate: {}, answersByDate: {} };
-    try {
-      const rawDaily = localStorage.getItem(DAILY_STORAGE_KEY);
-      if (rawDaily) {
-        const parsed = JSON.parse(rawDaily);
-        if (parsed && typeof parsed === "object") {
-          dailyState.solvedByDate = parsed.solvedByDate || {};
-          dailyState.answersByDate = parsed.answersByDate || {};
+    function loadSavedDailyState() {
+      dailyState = { solvedByDate: {}, answersByDate: {} };
+      try {
+        const rawDaily = localStorage.getItem(DAILY_STORAGE_KEY);
+        if (rawDaily) {
+          const parsed = JSON.parse(rawDaily);
+          if (parsed && typeof parsed === "object") {
+            dailyState.solvedByDate = parsed.solvedByDate || {};
+            dailyState.answersByDate = parsed.answersByDate || {};
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
+    loadSavedDailyState();
 
     function saveDailyState() {
       try {
@@ -2535,6 +2732,10 @@
       document.getElementById("dailyExplanationPanel").classList.add("hidden");
       document.getElementById("dailyPrevQBtn").disabled = dailyQIdx === 0;
       document.getElementById("dailyNextQBtn").disabled = dailyQIdx >= dayIds.length - 1;
+
+      if (window.StudyHub) {
+        window.StudyHub.onDailyQuestionRendered(prob);
+      }
     }
 
     function updateMidnightCountdown() {
@@ -2704,6 +2905,10 @@
 
       const choiceKey = String(userAns || "").trim().toUpperCase();
       const mcqNote = prob.mode === "mcq" && prob.choice_analysis ? (prob.choice_analysis[choiceKey] || "") : "";
+      const dailyConf = window.StudyHub ? window.StudyHub.getConfidence("daily") : null;
+      const trackDaily = window.StudyHub
+        ? window.StudyHub.recordAttempt({ prob, correct: res.correct, confidence: dailyConf, source: "daily" })
+        : { noteSuffix: "" };
 
       if (res.correct) {
         if (!dailyState.solvedByDate[activeDailyDate]) dailyState.solvedByDate[activeDailyDate] = {};
@@ -2720,7 +2925,9 @@
           status: "correct",
           title: solvedTotal === 5 ? "🎉 Daily Challenge Complete (5/5)!" : "✅ Correct Answer!",
           subtitle: dailyModalSubtitle,
-          remark: `${res.feedback}${dayDoneSuffix}`,
+          remark: trackDaily.noteSuffix
+            ? `${res.feedback}${dayDoneSuffix}\n${trackDaily.noteSuffix}`
+            : `${res.feedback}${dayDoneSuffix}`,
           detailLabel: prob.mode === "mcq" ? `Why Option ${choiceKey} Is Correct` : "💡 Key Takeaway",
           detailText: prob.mode === "mcq" ? mcqNote : (prob.takeaway || ""),
           canAdvance: canDailyNext,
@@ -2734,7 +2941,7 @@
           status: "incorrect",
           title: "❌ Incorrect Answer",
           subtitle: dailyModalSubtitle,
-          remark: res.feedback,
+          remark: trackDaily.noteSuffix ? `${res.feedback}\n${trackDaily.noteSuffix}` : res.feedback,
           detailLabel: prob.mode === "mcq" ? `Why Option ${choiceKey} Has a Flaw` : "",
           detailText: prob.mode === "mcq" ? mcqNote : "",
           canAdvance: false,
@@ -2750,6 +2957,11 @@
       if (!cid) return;
       const prob = await ensureProblemLoaded(cid);
       if (!prob) return;
+
+      const solvedForDay = dailyState.solvedByDate[activeDailyDate] || {};
+      if (window.StudyHub && !solvedForDay[prob.id]) {
+        window.StudyHub.recordPeek(prob, false);
+      }
 
       const expPanel = document.getElementById("dailyExplanationPanel");
       const answerBox = document.getElementById("dailyAnswerBox");
@@ -2880,8 +3092,10 @@
     let appMode = "daily";
     let activeReadingSlug = READING_GUIDES[0].slug;
     const practiceViewEl = document.getElementById("practiceView");
+    const studyViewEl = document.getElementById("studyView");
     const readingViewEl = document.getElementById("readingView");
     const navPracticeBtnEl = document.getElementById("navPracticeBtn");
+    const navStudyBtnEl = document.getElementById("navStudyBtn");
     const navReadingBtnEl = document.getElementById("navReadingBtn");
     const readingMenuWrapperEl = document.getElementById("readingMenuWrapper");
     const readingDropdownEl = document.getElementById("readingDropdown");
@@ -2947,10 +3161,11 @@
     }
 
     function updateNavStyles() {
-      const activeCls = "min-h-[36px] text-xs sm:text-sm font-semibold px-2.5 sm:px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer";
-      const idleCls = "min-h-[36px] text-xs sm:text-sm font-semibold px-2.5 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer";
+      const activeCls = "min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition cursor-pointer";
+      const idleCls = "min-h-[36px] text-[11px] sm:text-sm font-semibold px-2 sm:px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-90 transition cursor-pointer";
       navDailyBtnEl.className = appMode === "daily" ? activeCls : idleCls;
       navPracticeBtnEl.className = appMode === "practice" ? activeCls : idleCls;
+      navStudyBtnEl.className = appMode === "study" ? activeCls : idleCls;
       navReadingBtnEl.className = appMode === "reading" ? activeCls : idleCls;
 
       document.querySelectorAll(".reading-dropdown-item").forEach(btn => {
@@ -2971,6 +3186,7 @@
 
         dailyViewEl.classList.add("hidden");
         practiceViewEl.classList.add("hidden");
+        studyViewEl.classList.add("hidden");
         readingViewEl.classList.remove("hidden");
         setReadingDropdownOpen(false);
 
@@ -2990,9 +3206,30 @@
         return;
       }
 
+      if (mode === "study") {
+        appMode = "study";
+        dailyViewEl.classList.add("hidden");
+        practiceViewEl.classList.add("hidden");
+        readingViewEl.classList.add("hidden");
+        studyViewEl.classList.remove("hidden");
+        setReadingDropdownOpen(false);
+        updateNavStyles();
+        const sub = arg || "";
+        const targetHash = sub ? `#study/${sub}` : "#study";
+        if (window.location.hash !== targetHash) {
+          history.replaceState(null, "", targetHash);
+        }
+        if (window.StudyHub) {
+          window.StudyHub.renderStudyHub(sub || null);
+        }
+        window.scrollTo({ top: 0, behavior: "instant" });
+        return;
+      }
+
       if (mode === "practice") {
         appMode = "practice";
         dailyViewEl.classList.add("hidden");
+        studyViewEl.classList.add("hidden");
         readingViewEl.classList.add("hidden");
         practiceViewEl.classList.remove("hidden");
         setReadingDropdownOpen(false);
@@ -3015,6 +3252,7 @@
         }
       }
       practiceViewEl.classList.add("hidden");
+      studyViewEl.classList.add("hidden");
       readingViewEl.classList.add("hidden");
       dailyViewEl.classList.remove("hidden");
       setReadingDropdownOpen(false);
@@ -3029,6 +3267,7 @@
     buildReadingControls();
     navDailyBtnEl.addEventListener("click", () => setAppMode("daily"));
     navPracticeBtnEl.addEventListener("click", () => setAppMode("practice"));
+    navStudyBtnEl.addEventListener("click", () => setAppMode("study"));
     document.getElementById("backToPracticeBtn").addEventListener("click", () => setAppMode("practice"));
     navReadingBtnEl.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3052,6 +3291,7 @@
       if (e.key === "Escape") {
         setReadingDropdownOpen(false);
         closeResultModal();
+        document.getElementById("backupModal")?.classList.add("hidden");
       }
     });
     window.addEventListener("blur", () => setReadingDropdownOpen(false));
@@ -3163,6 +3403,61 @@
       }
     }
 
+    window.DEHub = {
+      getMeta: () => PROBLEM_META,
+      getMetaById: (id) => META_BY_ID[id],
+      getIdxById: (id) => IDX_BY_ID[id],
+      getDailySchedule: () => DAILY_SCHEDULE,
+      getPhaseMeta: () => PHASE_META,
+      getSolvedMap: () => solvedMap,
+      getDailyState: () => dailyState,
+      getUserDrafts: () => userDrafts,
+      getConceptAnswers: () => conceptAnswers,
+      getCategory,
+      normalizeConceptText,
+      checkConceptAnswer,
+      runCodingVerification: async (prob, code) => runSituationCode(prob, code),
+      ensureProblemLoaded,
+      ensurePyodideReady,
+      formatLocalDateKey,
+      addDaysToKey,
+      formatPrettyDate,
+      getDailySolvedCount,
+      computeDailyStreak,
+      getDifficultyStyle,
+      openResultModal,
+      closeResultModal,
+      saveState,
+      saveDailyState,
+      refreshPracticeNav: renderNavigation,
+      reloadStorageAndRefresh: () => {
+        loadSavedPracticeState();
+        loadSavedDailyState();
+        if (appMode === "daily") renderDailyView();
+        else if (appMode === "practice") renderCurrentSituation();
+        else renderNavigation();
+      },
+      openPracticeProblem: async (id, { globalTopic = null } = {}) => {
+        saveCurrentDraft();
+        if (globalTopic !== null) {
+          searchAllPhases = true;
+          searchQuery = globalTopic;
+          activeCategory = "All";
+          activeDifficulty = "All";
+          const searchEl = document.getElementById("topicSearchInput");
+          if (searchEl) searchEl.value = globalTopic;
+          syncGlobalSearchBtn();
+        }
+        const idx = IDX_BY_ID[id];
+        if (idx !== undefined && idx >= 0) {
+          currentIdx = idx;
+          activePhase = PROBLEM_META[idx].phase_num;
+          saveState();
+        }
+        setAppMode("practice");
+      }
+    };
+
     // App Bootstrap (Fast startup: load metadata + schedule, then render immediately)
     async function initApp() {
       updateMidnightCountdown();
@@ -3192,6 +3487,9 @@
           } else {
             setAppMode("daily");
           }
+        } else if (initialHash === "#study" || initialHash.startsWith("#study/")) {
+          const sub = initialHash.startsWith("#study/") ? initialHash.slice(7) : null;
+          setAppMode("study", sub);
         } else if (initialHash === "#practice") {
           setAppMode("practice");
         } else if (initialHash.startsWith("#daily/")) {
@@ -3200,6 +3498,9 @@
           setAppMode("daily");
         }
 
+        if (window.StudyHub) {
+          window.StudyHub.init();
+        }
         renderNavigation();
         setTimeout(prefetchConceptChunks, 400);
         setupServiceWorker();

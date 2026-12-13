@@ -2,10 +2,17 @@
 
 Your `github_pages_deploy/` folder is now a **fast, 100% offline-capable Progressive Web App (PWA)** for both **Android** and **iPhone** — running at **$0** on GitHub Pages with **zero internet required** once cached.
 
-### What Was Built for Speed & Offline Mobile Use
-- **⚡ Instant Startup:** Replaced the ~2.06 MB inline script blob and Tailwind Play CDN JS compiler with an **18.6 KB pre-compiled CSS file** (`assets/styles.css`) plus **lazy per-phase JSON chunks** (`data/`). The **📅 Daily** tab opens immediately.
-- **🐍 Dedicated Web Worker WASM:** **Python 3.13 + SQLite 3.39.0 (Pyodide v0.29.0)** runs locally from `vendor/pyodide/` inside `assets/pyodide-worker.js`, and only boots when you open a **Coding** problem in **🏋️ Practice** — keeping scrolling smooth at 60+ fps.
-- **📶 True Offline Mode (`sw.js` + `manifest.webmanifest`):** After your first online open, the Service Worker automatically caches everything (App Shell + 600 Problems + 365-Day Schedule + Pyodide Python/SQLite WASM + all **11 untouched HTML Reading Guides** and their local libraries/fonts in `vendor/`). Wait for **`✅ Offline Ready`** next to Today's badge, and it works even in **Airplane Mode**.
+### What Was Built for Speed, Offline Use & Deep Learning
+- **⚡ Instant Startup:** Pre-compiled minified CSS (`assets/styles.css`) + **lazy per-phase JSON chunks** (`data/`), so **📅 Daily** opens instantly.
+- **🐍 Dedicated Web Worker WASM:** **Python 3.13 + SQLite 3.39.0 (Pyodide v0.29.0)** runs locally from `vendor/pyodide/` inside `assets/pyodide-worker.js` when coding.
+- **🧠 Study Hub & 6 Learning Techniques:**
+  - **Spaced Repetition Weak Spots (`🧠 Weak Spots`):** Quietly flags missed, lucky-guess, or peeked items while keeping **unlimited retries**, with **1d → 3d** spaced review graduation and **⚡ Priority Corrections** for high-confidence misses.
+  - **Mastery Analytics Dashboard (`📊 Dashboard`):** Tracks overall progress `/600`, Daily streak, 1st-try accuracy, Phase/Difficulty bars, and **Weakest Topics** jump links.
+  - **Coding Scaffolding & Tracing:** Switch any coding drill between **💻 From Scratch**, **🩹 Fill Blanks**, **🧩 Reorder Lines (Parsons)**, and **🔍 Predict Output**, plus a **Mobile Coding Helper Bar** and **🌐 All Phases** global search.
+  - **Confidence Tagging & Feynman Notes:** Optional `Guess / Sure-ish / Certain` confidence pills and collapsible **📝 My Feynman Note** saved across all 600 problems.
+  - **🃏 Flashcards (Recall + Why Options Fail)** & **⚡ Interleaved 5-Min Smart Sprints**.
+  - **💾 Backup & Transfer:** Export/import `.json` files or copyable `DEHUB1:` codes (`Merge` or `Replace`) with zero backend server.
+- **📶 True Offline Mode (`sw.js` + `manifest.webmanifest`):** Caches all **51 offline assets** (App Shell + Study Hub + 600 Problems + 365-Day Schedule + Pyodide WASM + all **11 untouched HTML Reading Guides** and local libraries/fonts in `vendor/`). Wait for **`✅ Offline Ready`** next to Today's badge, and it works even in **Airplane Mode**.
 
 ---
 
@@ -16,7 +23,7 @@ Everything inside `github_pages_deploy/` belongs in the **root** of your GitHub 
 - `manifest.webmanifest` — PWA metadata so Android & iPhone install it full-screen
 - `sw.js` — Offline Service Worker + CORS-safe proxy for the 11 reading guides
 - `.nojekyll` — Tells GitHub Pages to serve files directly without Jekyll
-- `assets/` — Minified `styles.css` + `pyodide-worker.js`
+- `assets/` — Minified `styles.css`, `pyodide-worker.js`, and `study-hub.js`
 - `data/` — `meta.json`, `daily_schedule.json`, and 10 lazy `chunk_p{1..5}_{coding,concept}.json` files
 - `icons/` — App icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`)
 - `vendor/` — Local Pyodide v0.29.0 runtime (`vendor/pyodide/`) + local Tailwind, Chart.js, Lucide, Canvas Confetti, Font Awesome & fonts
@@ -62,7 +69,7 @@ GitHub's browser drag-and-drop can struggle with deeply nested folders (`vendor/
 ### Step 1: Sync the Offline Pack Once (While Connected)
 1. Open your GitHub Pages URL in **Chrome** (Android) or **Safari** (iPhone).
 2. Look at the pill next to `Today` in the **📅 Daily** header:
-   - It automatically changes from `⏳ Checking offline...` &rarr; `⬇️ Caching offline (X/50)...` &rarr; **`✅ Offline Ready`**.
+   - It automatically changes from `⏳ Checking offline...` &rarr; `⬇️ Caching offline (X/51)...` &rarr; **`✅ Offline Ready`**.
    - *(Tip: if it says `⬇️ Cache Offline`, just tap it once while connected so Pyodide WASM and all 11 reading guides finish downloading.)*
 
 ### Step 2: Install as a Full-Screen Mobile App
